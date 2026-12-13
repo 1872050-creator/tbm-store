@@ -13,7 +13,8 @@ ADMINS = [8608531032,5139010148]
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
-HEADERS = {"apikey": SB_KEY, "Authorization": f"Bearer {SB_KEY}"}
+HEADERS = {"apikey": SB_KEY}
+
 
 
 
