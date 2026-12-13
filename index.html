@@ -530,27 +530,30 @@
     }
 
     function cardsHTML(list) {
-      if (!list.length) {
-        return '<div style="text-align:center;color:var(--muted);padding:42px 16px;font-size:13.5px;">Вещей по выбранным параметрам пока нет</div>';
-      }
-      return `<div class="${mode === 'grid' ? 'grid' : ''}">${list.map(p => {
-        const liked = favs.includes(p.id);
-        return `
-        <div class="card" style="${mode === 'feed' ? 'margin-bottom:14px;' : ''}" onclick="openProduct(${p.id})">
-          <div class="card-img-wrap">
-            <img src="${p.images[0]}" alt="${p.title}" onerror="this.src='https://placehold.co/400x420/efeff2/18181b?text=${encodeURIComponent(p.title)}'">
-            <button class="like-btn ${liked ? 'liked' : ''}" onclick="toggleFav(${p.id}, event)" aria-label="В избранное">
-              <svg viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-            </button>
-          </div>
-          <div class="card-info">
-            <div class="card-meta">${p.brand} • ${p.size}</div>
-            <div class="card-title">${p.title}</div>
-            <div class="card-price">${p.price}</div>
-          </div>
-        </div>`;
-      }).join('')}</div>`;
-    }
+  if (!list.length) {
+    return '<div style="text-align:center;color:var(--muted);padding:40px 0;">Ничего не найдено</div>';
+  }
+  return `<div class="${mode === 'grid' ? 'grid' : ''}">${list.map(p => {
+    const liked = favs.includes(p.id);
+    return `
+    <div class="card" style="${mode === 'feed' ? 'margin-bottom:16px' : ''}" onclick="openProduct(${p.id})">
+      <div class="card-img-wrap">
+        <img src="${p.images[0]}" alt="${p.title}" onerror="this.src='images/logo.png'">
+        ${p.isNew ? '<span style="position:absolute;top:10px;left:10px;background:#111;color:#fff;font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px;letter-spacing:0.5px;z-index:2">NEW</span>' : ''}
+        <button class="like-btn ${liked ? 'liked' : ''}" onclick="event.stopPropagation();toggleFav(${p.id})">
+          <svg viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor" fill="${liked ? 'currentColor' : 'none'}"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+        </button>
+      </div>
+      <div class="card-info">
+        <div class="card-meta">${p.brand} • ${p.size}</div>
+        <div class="card-title">${p.title}</div>
+        <div class="card-price">${p.price}</div>
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+    
 
     /* Карточка товара со свайпом, зумом и отправкой другу */
     function openProduct(id) {
@@ -1523,7 +1526,8 @@ window.openBonusWheel = function() {
           title: r.title || 'Без названия',
           brand: r.brand || 'TBM',
           category: r.category || 'Одежда',
-          price: Number(r.price) || 0,
+          price: `${r.price} BYN`,
+
           size: r.size || 'L',
           measurements: r.measurements || '',
           status: r.status || 'available',
