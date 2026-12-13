@@ -531,7 +531,7 @@
         const q = query.toLowerCase();
         list = list.filter(p => p.title.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q));
       }
-      if (fState.cat !== 'Все') list = list.filter(p => p.category === fState.cat);
+      if (fState.cat !== 'Все') list = list.filter(p => p.Ы === fState.cat);
       if (fState.brand !== 'Все') list = list.filter(p => p.brand === fState.brand);
       if (fState.size !== 'Все') list = list.filter(p => p.size === fState.size);
       if (fState.sort === 'cheap') list.sort((a, b) => parsePrice(a.price) - parsePrice(b.price));
