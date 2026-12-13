@@ -539,7 +539,7 @@
     <div class="card" style="${mode === 'feed' ? 'margin-bottom:16px' : ''}" onclick="openProduct(${p.id})">
       <div class="card-img-wrap">
         <img src="${p.images[0]}" alt="${p.title}" onerror="this.src='images/logo.png'">
-        ${p.isNew ? '<span style="position:absolute;top:10px;left:10px;background:#111;color:#fff;font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px;letter-spacing:0.5px;z-index:2">NEW</span>' : ''}
+        ${p.isNew ? '<span style="position:absolute;top:10px;left:10px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px;letter-spacing:0.5px;z-index:2">NEW</span>' : ''}
         <button class="like-btn ${liked ? 'liked' : ''}" onclick="event.stopPropagation();toggleFav(${p.id})">
           <svg viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor" fill="${liked ? 'currentColor' : 'none'}"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
         </button>
