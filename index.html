@@ -1506,9 +1506,41 @@ window.openBonusWheel = function() {
       }
       requestAnimationFrame(tickSync);
     };
+      /* Автоматическая подгрузка новых товаров и статусов SOLD из Supabase */
+    (async function syncTbmSupabase() {
+      const SB_URL = 'https://supabase.co';
+      const SB_KEY = 'sb_publishable__tg-LmeDIyCNy-wrvPNaXw_HyJn2Bj5';
+      try {
+        const res = await fetch(`${SB_URL}/rest/v1/products?select=*&order=id.desc`, {
+          headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` }
+        });
+        if (!res.ok) return;
+        const rows = await res.json();
+        if (!Array.isArray(rows) || rows.length === 0) return;
+
+        const mapped = rows.map(r => ({
+          id: 10000 + Number(r.id),
+          title: r.title || 'Без названия',
+          brand: r.brand || 'TBM',
+          category: r.category || 'Одежда',
+          price: Number(r.price) || 0,
+          size: r.size || 'L',
+          measurements: r.measurements || '',
+          status: r.status || 'available',
+          isNew: Boolean(r.is_new),
+          images: Array.isArray(r.images) && r.images.length ? r.images : ['images/logo.png']
+        }));
+
+        if (typeof PRODUCTS !== 'undefined' && Array.isArray(PRODUCTS)) {
+          PRODUCTS.unshift(...mapped);
+          if (typeof render === 'function') render(false);
+        }
+      } catch (e) {}
+    })();
   </script>
 </body>
 </html>
+
 
 
 
