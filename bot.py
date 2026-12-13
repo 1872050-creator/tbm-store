@@ -91,9 +91,13 @@ async def finish_add(m: Message, state: FSMContext):
         "is_new": True, "images": [data["image"]]
     }
     async with aiohttp.ClientSession() as s:
-        await s.post(f"{SB_URL}/rest/v1/products", headers={**HEADERS, "Content-Type": "application/json"}, json=payload)
+        async with s.post(f"{SB_URL}/rest/v1/products", headers={**HEADERS, "Content-Type": "application/json"}, json=payload) as r:
+            if r.status not in (200, 201):
+                err = await r.text()
+                return await m.answer(f"❌ Ошибка базы ({r.status}): {err[:250]}", reply_markup=menu_kb)
     await state.clear()
     await m.answer(f"✅ Готово! Вещь «{data['title']}» ({data['price']} BYN) опубликована в магазине с плашкой NEW.", reply_markup=menu_kb)
+
 
 @dp.message(F.text == "📦 Товары / Отметить SOLD")
 async def list_items(m: Message):
