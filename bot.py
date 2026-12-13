@@ -115,12 +115,19 @@ async def mark_sold(c: CallbackQuery):
         await s.patch(f"{SB_URL}/rest/v1/products?id=eq.{pid}", headers={**HEADERS, "Content-Type": "application/json"}, json={"status": "sold", "is_new": False})
     await c.message.edit_text(c.message.text + "\n\n✅ Перенесено в Архив (SOLD)")
 
+from aiohttp import web
+
 async def main():
+    app = web.Application()
+    app.router.add_get("/", lambda r: web.Response(text="TBM Bot is running"))
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", int(os.environ.get("PORT", 10000))).start()
     me = await bot.get_me()
     print(f"✅ Бот @{me.username} успешно запущен!")
     await dp.start_polling(bot)
 
-    await dp.start_polling(bot)
-
 if __name__ == "__main__":
     asyncio.run(main())
+
+
