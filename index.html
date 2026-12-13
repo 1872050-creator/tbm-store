@@ -1328,7 +1328,13 @@
         btn.dataset.spinning = '1'; btn.style.opacity = '0.7'; btn.innerText = 'Крутим...';
 
         const deg = 360 / TBM_PRIZES_6.length;
-        const winIdx = Math.floor(Math.random() * TBM_PRIZES_6.length);
+        const totalWeight = TBM_PRIZES_6.reduce((s, p) => s + (p.weight || 0), 0);
+let r = Math.random() * totalWeight, winIdx = 0;
+for (let i = 0; i < TBM_PRIZES_6.length; i++) {
+  r -= (TBM_PRIZES_6[i].weight || 0);
+  if (r <= 0) { winIdx = i; break; }
+}
+
         const totalDeg = 360 * 6 + (360 - (winIdx * deg + deg / 2));
         disc.style.transition = 'transform 6s cubic-bezier(0.1, 0.88, 0.16, 1)';
         disc.style.transform = `rotate(${totalDeg}deg)`;
@@ -1435,13 +1441,14 @@
     }
       /* Мультяшный барабан с 6 отсеками (полностью автономный) */
 const TBM_PRIZES_6 = [
-  { label: 'Скидка 5%', sub: 'На любой заказ в TBM STORE', color: '#18181b', text: '#ffffff' },
-  { label: '+1 балл', sub: 'В копилку твоего клубного статуса', color: '#f4f4f5', text: '#18181b' },
-  { label: 'Скидка 10%', sub: 'Повышенная скидка на дроп', color: '#ef4444', text: '#ffffff' },
-  { label: 'Доставка 0 BYN', sub: 'Бесплатная доставка за наш счёт', color: '#ffffff', text: '#18181b' },
-  { label: '+2 балла', sub: 'Ускоренный путь к статусу VIP', color: '#27272a', text: '#ffffff' },
-  { label: 'Стикеры', sub: 'Фирменный набор стикеров к заказу', color: '#fee2e2', text: '#ef4444' }
+  { label: 'Скидка 5%',  sub: 'На любой заказ в TBM STORE',   color: '#18181b', text: '#ffffff', weight: 32 },
+  { label: 'Скидка 10%', sub: 'Повышенная скидка на дроп',    color: '#f4f4f5', text: '#18181b', weight: 25 },
+  { label: 'Скидка 15%', sub: 'Редкий бонус на покупку',      color: '#ef4444', text: '#ffffff', weight: 10 },
+  { label: 'Скидка 5%',  sub: 'На любой заказ в TBM STORE',   color: '#ffffff', text: '#18181b', weight: 31 },
+  { label: 'Скидка 25%', sub: 'Эксклюзивная привилегия',      color: '#27272a', text: '#ffffff', weight: 2 },
+  { label: 'Скидка 50%', sub: 'Джекпот TBM STORE',            color: '#fee2e2', text: '#ef4444', weight: 0 }
 ];
+
 let tbmWheelTimer6 = null;
 
 window.openBonusWheel = function() {
