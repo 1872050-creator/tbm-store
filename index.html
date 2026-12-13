@@ -1,0 +1,1521 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TBM STORE</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f8f8fa;
+      --card: rgba(255, 255, 255, 0.84);
+      --border: rgba(24, 24, 27, 0.08);
+      --text: #18181b;
+      --muted: #71717a;
+      --accent: #18181b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 108px; overflow-x: hidden; min-height: 100vh; }
+
+    /* Размытый живой фон */
+    .bg-blobs { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; }
+    .blob { position: absolute; border-radius: 50%; filter: blur(65px); opacity: 0.55; animation: floatBlob 14s ease-in-out infinite alternate; }
+    .blob-1 { width: 320px; height: 320px; background: #e0e7ff; top: -70px; left: -80px; }
+    .blob-2 { width: 300px; height: 300px; background: #fae8ff; bottom: 80px; right: -70px; animation-delay: -5s; }
+    .blob-3 { width: 250px; height: 250px; background: #e2e8f0; top: 42%; left: 28%; animation-delay: -9s; }
+    @keyframes floatBlob {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(24px, -28px) scale(1.08); }
+    }
+
+    /* Экран загрузки с 3D-машинкой */
+    #splash {
+      position: fixed; inset: 0; background: #f8f8fa; z-index: 9999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+    #splash.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+    .car-stage { position: relative; width: 220px; height: 140px; display: flex; align-items: center; justify-content: center; perspective: 900px; }
+    .car-glow {
+      position: absolute; width: 150px; height: 42px; bottom: 8px;
+      background: radial-gradient(ellipse at center, rgba(24,24,27,0.34) 0%, rgba(24,24,27,0) 72%);
+      filter: blur(10px); border-radius: 50%; animation: pulseGlow 2.2s ease-in-out infinite alternate;
+    }
+    @keyframes pulseGlow { from { transform: scale(0.92); opacity: 0.65; } to { transform: scale(1.08); opacity: 0.95; } }
+    #carCanvas { animation: spinCar3D 4.5s linear infinite; transform-style: preserve-3d; }
+    @keyframes spinCar3D { 0% { transform: rotateY(0deg); } 100% { transform: rotateY(360deg); } }
+    .splash-title {
+      font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 22px; letter-spacing: 3px;
+      margin-top: 12px; opacity: 0; transform: translateY(10px);
+      animation: titleReveal 0.7s ease forwards 0.25s;
+    }
+    @keyframes titleReveal { to { opacity: 1; transform: translateY(0); } }
+    .loader-track { width: 150px; height: 3px; background: rgba(24,24,27,0.09); border-radius: 4px; overflow: hidden; margin-top: 16px; }
+    .loader-bar { width: 0%; height: 100%; background: #18181b; border-radius: 4px; animation: loadProgress 1.6s cubic-bezier(0.25, 0.8, 0.25, 1) forwards; }
+    @keyframes loadProgress { to { width: 100%; } }
+
+    /* Шапка */
+    header {
+      position: sticky; top: 0; z-index: 60;
+      background: rgba(248, 248, 250, 0.78); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      padding: 13px 16px; display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-wrap { display: flex; align-items: center; gap: 8px; }
+    .brand-title { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 17px; letter-spacing: 1px; }
+    .mode-btn {
+      background: rgba(255,255,255,0.88); border: 1px solid var(--border);
+      padding: 7px 13px; border-radius: 12px; font-size: 12px; font-weight: 700; color: var(--text); cursor: pointer;
+    }
+
+    /* Контейнер и анимация перелёта вкладок */
+    .container { padding: 16px; max-width: 540px; margin: 0 auto; overflow-x: hidden; }
+    .tab-pane { will-change: transform, opacity; }
+    .tab-slide-right { animation: slideFromRight 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .tab-slide-left { animation: slideFromLeft 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    @keyframes slideFromRight {
+      from { opacity: 0; transform: translateX(34px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes slideFromLeft {
+      from { opacity: 0; transform: translateX(-34px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    /* Поиск и кнопка Фильтры */
+    .search-input {
+      width: 100%; padding: 12px 15px; border-radius: 16px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.88); backdrop-filter: blur(10px);
+      font-size: 14px; color: var(--text); outline: none; margin-bottom: 11px;
+    }
+    .top-controls { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .filter-open-btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      background: #18181b; color: #fff; border: none; border-radius: 13px;
+      padding: 9px 15px; font-weight: 700; font-size: 13px; cursor: pointer;
+      box-shadow: 0 4px 14px rgba(24,24,27,0.14); transition: transform 0.15s;
+    }
+    .filter-open-btn:active { transform: scale(0.96); }
+
+    /* Карточки товаров */
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 20px;
+      overflow: hidden; cursor: pointer; backdrop-filter: blur(12px);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .card:active { transform: scale(0.98); }
+    .card-img-wrap { position: relative; width: 100%; aspect-ratio: 1 / 1.06; background: #efeff2; overflow: hidden; }
+    .card-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .card-info { padding: 11px 12px 13px; }
+    .card-meta { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .card-title { font-weight: 700; font-size: 13.5px; margin: 4px 0 6px; line-height: 1.3; }
+    .card-price { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 14.5px; }
+
+    /* Анимированный лайк */
+    .like-btn {
+      position: absolute; top: 9px; right: 9px; width: 32px; height: 32px;
+      border-radius: 50%; border: none; background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center;
+      cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,0.08); z-index: 5; overflow: visible;
+    }
+    .like-btn svg { width: 16px; height: 16px; transition: transform 0.2s; }
+    .like-btn.liked svg { fill: #ef4444; stroke: #ef4444; }
+    .like-btn:not(.liked) svg { fill: none; stroke: #71717a; }
+    .like-btn.pop svg { animation: heartPop 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.45); }
+    @keyframes heartPop {
+      0% { transform: scale(1); }
+      35% { transform: scale(1.48); }
+      70% { transform: scale(0.88); }
+      100% { transform: scale(1); }
+    }
+    .like-ring {
+      position: absolute; inset: -4px; border-radius: 50%; border: 2px solid #ef4444;
+      pointer-events: none; animation: ringBurst 0.5s ease-out forwards;
+    }
+    @keyframes ringBurst {
+      0% { transform: scale(0.6); opacity: 0.9; }
+      100% { transform: scale(1.7); opacity: 0; }
+    }
+    .like-spark {
+      position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #ef4444;
+      pointer-events: none; animation: sparkFly 0.5s ease-out forwards;
+    }
+    @keyframes sparkFly {
+      0% { transform: translate(0, 0) scale(1); opacity: 1; }
+      100% { transform: translate(var(--dx), var(--dy)) scale(0); opacity: 0; }
+    }
+
+    /* Плавающая нижняя навигация */
+    .dock {
+      position: fixed; bottom: 14px; left: 14px; right: 14px; max-width: 512px; margin: 0 auto;
+      background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border); border-radius: 28px; padding: 8px 6px;
+      display: flex; justify-content: space-around;
+      box-shadow: 0 12px 32px rgba(24, 24, 27, 0.09); z-index: 100;
+    }
+    .nav-btn {
+      background: none; border: none; display: flex; flex-direction: column; align-items: center;
+      gap: 4px; font-size: 10px; font-weight: 700; color: var(--muted); cursor: pointer;
+      position: relative; flex: 1; transition: color 0.2s;
+    }
+    .nav-btn.active { color: var(--text); }
+    .ico-sq {
+      width: 38px; height: 38px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s, box-shadow 0.25s;
+    }
+    .nav-btn[data-c="indigo"] .ico-sq { background: #eef2ff; color: #4f46e5; }
+    .nav-btn[data-c="amber"] .ico-sq { background: #fffbeb; color: #d97706; }
+    .nav-btn[data-c="purple"] .ico-sq { background: #faf5ff; color: #9333ea; }
+    .nav-btn[data-c="emerald"] .ico-sq { background: #ecfdf5; color: #059669; }
+    .nav-btn[data-c="rose"] .ico-sq { background: #fff1f2; color: #e11d48; }
+
+    .nav-btn.active[data-c="indigo"] .ico-sq { background: #4f46e5; color: #fff; transform: translateY(-3px); box-shadow: 0 6px 16px rgba(79,70,229,0.28); }
+    .nav-btn.active[data-c="amber"] .ico-sq { background: #f59e0b; color: #fff; transform: translateY(-3px); box-shadow: 0 6px 16px rgba(245,158,11,0.28); }
+    .nav-btn.active[data-c="purple"] .ico-sq { background: #9333ea; color: #fff; transform: translateY(-3px); box-shadow: 0 6px 16px rgba(147,51,234,0.28); }
+    .nav-btn.active[data-c="emerald"] .ico-sq { background: #10b981; color: #fff; transform: translateY(-3px); box-shadow: 0 6px 16px rgba(16,185,129,0.28); }
+    .nav-btn.active[data-c="rose"] .ico-sq { background: #f43f5e; color: #fff; transform: translateY(-3px); box-shadow: 0 6px 16px rgba(244,63,94,0.28); }
+
+    .avail-badge {
+      position: absolute; top: -2px; right: 16%; background: #18181b; color: #fff;
+      font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 10px; z-index: 2;
+    }
+
+    /* Списки брендов и категорий */
+    .list-item {
+      background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+      padding: 15px 16px; margin-bottom: 10px; display: flex; justify-content: space-between;
+      align-items: center; font-weight: 700; font-size: 14px; cursor: pointer; backdrop-filter: blur(12px);
+    }
+
+    /* Модалка карточки товара и шторка фильтров */
+    .overlay {
+      position: fixed; inset: 0; background: rgba(24, 24, 27, 0.42);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      z-index: 300; display: none; align-items: flex-end; justify-content: center;
+    }
+    .overlay.open { display: flex; }
+    .sheet {
+      background: #ffffff; width: 100%; max-width: 540px; max-height: 92vh;
+      border-radius: 28px 28px 0 0; overflow-y: auto; padding: 14px 18px 28px;
+      box-shadow: 0 -12px 40px rgba(0,0,0,0.14);
+      animation: sheetSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .sheet.no-anim { animation: none !important; }
+    @keyframes sheetSlideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    .sheet-handle { width: 38px; height: 4px; background: #e4e4e7; border-radius: 4px; margin: 0 auto 14px; }
+
+    /* Галерея в карточке товара */
+    .gallery-wrap { position: relative; border-radius: 20px; overflow: hidden; background: #f4f4f5; margin-bottom: 14px; }
+    .gallery-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+    .gallery-track::-webkit-scrollbar { display: none; }
+    .gallery-slide { flex: 0 0 100%; scroll-snap-align: start; height: 340px; display: flex; align-items: center; justify-content: center; }
+    .gallery-slide img { width: 100%; height: 100%; object-fit: cover; transition: object-fit 0.2s; }
+    .gallery-slide img.contain { object-fit: contain; padding: 10px; }
+    .fit-toggle {
+      position: absolute; bottom: 10px; right: 10px; background: rgba(24,24,27,0.72); color: #fff;
+      border: none; border-radius: 10px; padding: 6px 10px; font-size: 11px; font-weight: 700; cursor: pointer; backdrop-filter: blur(6px);
+    }
+    .dots-row { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; }
+    .g-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(24,24,27,0.25); transition: 0.2s; }
+    .g-dot.act { width: 16px; border-radius: 4px; background: #18181b; }
+
+    /* Полноэкранный зум Lightbox */
+    .lightbox {
+      position: fixed; inset: 0; background: rgba(12, 12, 14, 0.96); z-index: 900;
+      display: none; flex-direction: column; justify-content: space-between; padding: 18px;
+    }
+    .lightbox.open { display: flex; }
+    .lb-img-box { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .lb-img-box img { max-width: 100%; max-height: 80vh; border-radius: 12px; transition: transform 0.25s ease; cursor: zoom-in; }
+    .lb-img-box img.zoomed { transform: scale(1.85); cursor: zoom-out; }
+
+    /* Элементы шторки фильтров */
+    .f-seg { display: grid; grid-template-columns: repeat(3, 1fr); background: #f4f4f5; padding: 4px; border-radius: 15px; gap: 4px; margin-bottom: 16px; }
+    .f-seg button { border: none; background: transparent; padding: 10px 6px; border-radius: 12px; font-weight: 700; font-size: 13px; color: #71717a; cursor: pointer; }
+    .f-seg button.act { background: #fff; color: #18181b; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    .f-acc { background: #f8f8fa; border: 1px solid var(--border); border-radius: 18px; margin-bottom: 10px; overflow: hidden; }
+    .f-acc-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; font-weight: 700; font-size: 14px; cursor: pointer; }
+    .f-chips { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 16px 14px; }
+    .f-chip { background: #fff; border: 1px solid rgba(24,24,27,0.1); border-radius: 11px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .f-chip.act { background: #18181b; color: #fff; border-color: #18181b; }
+
+    .btn-primary {
+      display: block; width: 100%; background: #18181b; color: #fff; text-align: center;
+      padding: 15px; border-radius: 16px; font-family: 'Montserrat', sans-serif; font-weight: 800;
+      font-size: 14.5px; text-decoration: none; border: none; cursor: pointer;
+    }
+    .btn-secondary {
+      flex: 1; background: #f4f4f5; color: #18181b; border: none; border-radius: 14px;
+      padding: 12px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-blobs">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+  </div>
+
+  <!-- Экран загрузки -->
+  <div id="splash">
+    <div class="car-stage">
+      <div class="car-glow"></div>
+      <canvas id="carCanvas" width="220" height="140"></canvas>
+    </div>
+    <div class="splash-title">TBM STORE</div>
+    <div class="loader-track"><div class="loader-bar"></div></div>
+  </div>
+
+  <!-- Шапка -->
+  <header>
+    <div class="brand-wrap">
+      <canvas id="headerCarCanvas" width="138" height="84" style="width:46px;height:28px;"></canvas>
+      <div class="brand-title">TBM STORE</div>
+    </div>
+    <button class="mode-btn" id="modeBtn" onclick="toggleMode()">Лента</button>
+  </header>
+
+  <!-- Основной контент -->
+  <main id="app" class="container"></main>
+
+  <!-- Модальное окно (Карточка товара / Фильтры) -->
+  <div id="overlay" class="overlay" onclick="if(event.target===this) closeOverlay()">
+    <div class="sheet" id="sheet"></div>
+  </div>
+
+  <!-- Полноэкранный зум фото -->
+  <div id="lightbox" class="lightbox" onclick="if(event.target===this) closeLightbox()">
+    <div style="display:flex;justify-content:space-between;align-items:center;color:#fff;font-weight:700;font-size:14px;">
+      <span id="lbCounter">1 / 1</span>
+      <button onclick="closeLightbox()" style="background:rgba(255,255,255,0.16);border:none;color:#fff;width:34px;height:34px;border-radius:50%;font-size:16px;cursor:pointer;">✕</button>
+    </div>
+    <div class="lb-img-box">
+      <img id="lbImg" src="" alt="Zoom" onclick="this.classList.toggle('zoomed')">
+    </div>
+    <div style="display:flex;justify-content:center;gap:14px;">
+      <button onclick="stepLightbox(-1)" style="background:rgba(255,255,255,0.16);border:none;color:#fff;padding:10px 18px;border-radius:12px;font-weight:700;cursor:pointer;">‹ Назад</button>
+      <button onclick="stepLightbox(1)" style="background:rgba(255,255,255,0.16);border:none;color:#fff;padding:10px 18px;border-radius:12px;font-weight:700;cursor:pointer;">Вперёд ›</button>
+    </div>
+  </div>
+
+  <!-- Плавающая нижняя навигация -->
+  <nav class="dock">
+    <button class="nav-btn active" data-tab="catalog" data-c="indigo" onclick="switchTab('catalog')">
+      <span class="avail-badge" id="availBadge">5</span>
+      <div class="ico-sq">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+      </div>
+      <span>Каталог</span>
+    </button>
+    <button class="nav-btn" data-tab="brands" data-c="amber" onclick="switchTab('brands')">
+      <div class="ico-sq">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+      </div>
+      <span>Бренды</span>
+    </button>
+    <button class="nav-btn" data-tab="categories" data-c="purple" onclick="switchTab('categories')">
+      <div class="ico-sq">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/></svg>
+      </div>
+      <span>Категории</span>
+    </button>
+    <button class="nav-btn" data-tab="archive" data-c="emerald" onclick="switchTab('archive')">
+      <div class="ico-sq">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5" rx="1"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
+      </div>
+      <span>Архив</span>
+    </button>
+    <button class="nav-btn" data-tab="profile" data-c="rose" onclick="switchTab('profile')">
+      <div class="ico-sq">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      </div>
+      <span>Профиль</span>
+    </button>
+  </nav>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const SELLER = 'coptmm';
+    const TAB_ORDER = ['catalog', 'brands', 'categories', 'archive', 'profile'];
+
+    const PRODUCTS = [
+      { id: 1, title: 'Рюкзак Supreme Leopard', brand: 'Supreme', category: 'Аксессуары', price: '160 BYN', size: 'One Size', condition: '10/10', quality: 'Lux copy 1:1', status: 'available', images: ['images/supreme.jpg'], desc: 'Плюшевый леопардовый рюкзак Supreme с фирменным патчем и плотной фурнитурой.' },
+      { id: 2, title: 'Поло Bape by Central Cee', brand: 'Bape', category: 'Верх', price: '95 BYN', size: 'S-M', condition: '10/10', quality: 'Lux copy 1:1', status: 'available', images: ['images/bape_polo.jpg'], desc: 'Полосатое поло A Bathing Ape с вышитым логотипом Ape Head на груди.' },
+      { id: 3, title: 'Худи Chrome Hearts Sex Records', brand: 'Chrome Hearts', category: 'Верх', price: '145 BYN', size: 'M-L', condition: '10/10', quality: 'Lux copy 1:1', status: 'available', images: ['images/chrome_hoodie.jpg'], desc: 'Зелёное худи с плотным хлопком и яркими принтами на груди и рукавах.' },
+      { id: 4, title: 'Брелок Bape Baby Milo Camo', brand: 'Bape', category: 'Аксессуары', price: '35 BYN', size: 'One Size', condition: '10/10', quality: 'Lux copy 1:1', status: 'available', images: ['images/bape_keychain.jpg'], desc: 'Мягкий брелок Baby Milo в голубом камуфляжном худи.' },
+      { id: 5, title: 'Кроссовки 01 of One Blue', brand: 'Custom', category: 'Обувь', price: '180 BYN', size: '42 EU', condition: '10/10', quality: 'Lux copy 1:1', status: 'available', images: ['images/sneakers.jpg'], desc: 'Массивные дутые кеды в небесно-голубом цвете с контрастными шнурками.' },
+      { id: 6, title: 'Свитер Maison Margiela', brand: 'Maison Margiela', category: 'Верх', price: '70 BYN', size: 'S-M', condition: '10/10', quality: 'Lux copy 1:1', status: 'sold', images: ['images/margiela.jpg'], desc: 'Вязаный молочный свитер с фирменной дистресс-отделкой.' }
+    ];
+
+    let tab = 'catalog';
+    let slideDir = '';
+    let mode = 'grid';
+    let query = '';
+    let favs = JSON.parse(localStorage.getItem('tbm_favs') || '[]');
+    let fState = { sort: 'new', cat: 'Все', brand: 'Все', size: 'Все', openSec: null };
+    let lbImages = [], lbIndex = 0;
+
+    function haptic(type = 'light') {
+      try { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(type); } catch (e) {}
+    }
+
+    /* Отрисовка чистой прозрачной машинки без верхнего текста */
+    function initCarCanvases() {
+      const img = new Image();
+      img.src = 'images/logo.png';
+      img.onload = () => {
+        const w = img.naturalWidth, h = img.naturalHeight;
+        const cropY = Math.floor(h * 0.34);
+        const cropH = h - cropY;
+
+        const off = document.createElement('canvas');
+        off.width = w; off.height = cropH;
+        const octx = off.getContext('2d');
+        octx.drawImage(img, 0, cropY, w, cropH, 0, 0, w, cropH);
+
+        const imgData = octx.getImageData(0, 0, w, cropH);
+        const d = imgData.data;
+        let minX = w, minY = cropH, maxX = 0, maxY = 0;
+
+        for (let y = 0; y < cropH; y++) {
+          for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            if (lum > 185) {
+              d[i + 3] = 0;
+            } else {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        octx.putImageData(imgData, 0, 0);
+
+        const cw = Math.max(1, maxX - minX + 1);
+        const ch = Math.max(1, maxY - minY + 1);
+
+        // 1. Заставка (со свечением)
+        const sc = document.getElementById('carCanvas');
+        if (sc) {
+          const sctx = sc.getContext('2d');
+          sctx.clearRect(0, 0, sc.width, sc.height);
+          const scale = Math.min((sc.width - 48) / cw, (sc.height - 36) / ch);
+          const dw = cw * scale, dh = ch * scale;
+          sctx.save();
+          sctx.shadowColor = 'rgba(24, 24, 27, 0.35)';
+          sctx.shadowBlur = 16;
+          sctx.shadowOffsetY = 6;
+          sctx.drawImage(off, minX, minY, cw, ch, (sc.width - dw) / 2, (sc.height - dh) / 2, dw, dh);
+          sctx.restore();
+        }
+
+        // 2. Мини-машинка в шапке (Retina качество)
+        const hc = document.getElementById('headerCarCanvas');
+        if (hc) {
+          const hctx = hc.getContext('2d');
+          hctx.clearRect(0, 0, hc.width, hc.height);
+          hctx.imageSmoothingEnabled = true;
+          hctx.imageSmoothingQuality = 'high';
+          const scale = Math.min((hc.width - 8) / cw, (hc.height - 6) / ch);
+          const dw = cw * scale, dh = ch * scale;
+          hctx.drawImage(off, minX, minY, cw, ch, (hc.width - dw) / 2, (hc.height - dh) / 2, dw, dh);
+        }
+      };
+    }
+
+    initCarCanvases();
+    setTimeout(() => {
+      const sp = document.getElementById('splash');
+      if (sp) sp.classList.add('hide');
+    }, 1750);
+
+    function switchTab(nextTab) {
+      if (nextTab === tab) return;
+      const prevIdx = TAB_ORDER.indexOf(tab);
+      const nextIdx = TAB_ORDER.indexOf(nextTab);
+      slideDir = nextIdx > prevIdx ? 'tab-slide-right' : 'tab-slide-left';
+      tab = nextTab;
+      haptic('light');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      document.getElementById('modeBtn').style.display = (tab === 'catalog' || tab === 'archive') ? 'block' : 'none';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      render(true);
+    }
+
+        function toggleMode() {
+      mode = mode === 'grid' ? 'feed' : 'grid';
+      document.getElementById('modeBtn').innerText = mode === 'grid' ? 'Лента' : 'Сетка';
+      try { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
+
+      if (!document.getElementById('modeFadeCss')) {
+        const s = document.createElement('style');
+        s.id = 'modeFadeCss';
+        s.textContent = `@keyframes modeFade { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } } .mode-anim { animation: modeFade 0.28s cubic-bezier(0.22, 1, 0.36, 1); }`;
+        document.head.appendChild(s);
+      }
+
+      render(false);
+      const list = app.querySelector('.grid, .feed-list');
+      if (list) {
+        list.classList.remove('mode-anim');
+        void list.offsetWidth;
+        list.classList.add('mode-anim');
+      }
+        }
+
+
+    function toggleFav(id, e) {
+      if (e) e.stopPropagation();
+      const isAdding = !favs.includes(id);
+      favs = isAdding ? [...favs, id] : favs.filter(x => x !== id);
+      localStorage.setItem('tbm_favs', JSON.stringify(favs));
+      haptic(isAdding ? 'medium' : 'light');
+
+      if (e && e.currentTarget) {
+        const btn = e.currentTarget;
+        btn.classList.toggle('liked', isAdding);
+        if (isAdding) {
+          btn.classList.remove('pop');
+          void btn.offsetWidth;
+          btn.classList.add('pop');
+
+          const ring = document.createElement('span');
+          ring.className = 'like-ring';
+          btn.appendChild(ring);
+          setTimeout(() => ring.remove(), 520);
+
+          const dirs = [[-14,-14],[14,-14],[-16,4],[16,4],[0,-18],[0,16]];
+          dirs.forEach(([dx, dy]) => {
+            const sp = document.createElement('span');
+            sp.className = 'like-spark';
+            sp.style.setProperty('--dx', dx + 'px');
+            sp.style.setProperty('--dy', dy + 'px');
+            btn.appendChild(sp);
+            setTimeout(() => sp.remove(), 520);
+          });
+        }
+         setTimeout(() => render(false), 380);
+      } else {if (tab === 'profile')
+        render(false);
+      }
+    }
+
+    function getFilteredList() {
+      const parsePrice = (p) => parseFloat(String(p).replace(/[^\d.]/g, '')) || 0;
+      let list = PRODUCTS.filter(p => p.status === 'available');
+      if (query.trim()) {
+        const q = query.toLowerCase();
+        list = list.filter(p => p.title.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q));
+      }
+      if (fState.cat !== 'Все') list = list.filter(p => p.category === fState.cat);
+      if (fState.brand !== 'Все') list = list.filter(p => p.brand === fState.brand);
+      if (fState.size !== 'Все') list = list.filter(p => p.size === fState.size);
+
+      if (fState.sort === 'cheap') list.sort((a, b) => parsePrice(a.price) - parsePrice(b.price));
+      if (fState.sort === 'expensive') list.sort((a, b) => parsePrice(b.price) - parsePrice(a.price));
+      if (fState.sort === 'new') list.sort((a, b) => b.id - a.id);
+      return list;
+    }
+
+    function cardsHTML(list) {
+      if (!list.length) {
+        return '<div style="text-align:center;color:var(--muted);padding:42px 16px;font-size:13.5px;">Вещей по выбранным параметрам пока нет</div>';
+      }
+      return `<div class="${mode === 'grid' ? 'grid' : ''}">${list.map(p => {
+        const liked = favs.includes(p.id);
+        return `
+        <div class="card" style="${mode === 'feed' ? 'margin-bottom:14px;' : ''}" onclick="openProduct(${p.id})">
+          <div class="card-img-wrap">
+            <img src="${p.images[0]}" alt="${p.title}" onerror="this.src='https://placehold.co/400x420/efeff2/18181b?text=${encodeURIComponent(p.title)}'">
+            <button class="like-btn ${liked ? 'liked' : ''}" onclick="toggleFav(${p.id}, event)" aria-label="В избранное">
+              <svg viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+            </button>
+          </div>
+          <div class="card-info">
+            <div class="card-meta">${p.brand} • ${p.size}</div>
+            <div class="card-title">${p.title}</div>
+            <div class="card-price">${p.price}</div>
+          </div>
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    /* Карточка товара со свайпом, зумом и отправкой другу */
+    function openProduct(id) {
+      const p = PRODUCTS.find(x => x.id === id);
+      if (!p) return;
+      haptic('light');
+      const liked = favs.includes(p.id);
+      const similar = PRODUCTS.filter(x => x.status === 'available' && x.id !== p.id).slice(0, 4);
+      const buyText = `Привет! Хочу купить из TBM STORE:
+• ${p.title}
+• Размер: ${p.size}
+• Цена: ${p.price}`;
+      const buyUrl = `https://t.me/${SELLER}?text=${encodeURIComponent(buyText)}`;
+      const shareText = `${p.title} — ${p.price} в TBM STORE`;
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(window.location.href)}&text=${encodeURIComponent(shareText)}`;
+
+      const sheet = document.getElementById('sheet');
+      sheet.classList.remove('no-anim');
+      sheet.innerHTML = `
+        <div class="sheet-handle"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <span style="font-size:12px;font-weight:700;color:var(--muted);">${p.brand} • ${p.category}</span>
+          <button onclick="closeOverlay()" style="border:none;background:#f4f4f5;width:30px;height:30px;border-radius:50%;font-weight:800;cursor:pointer;">✕</button>
+        </div>
+
+        <div class="gallery-wrap">
+          <div class="gallery-track" id="gTrack" onscroll="updateGalleryDots(${p.images.length})">
+            ${p.images.map((src, idx) => `
+              <div class="gallery-slide" onclick="openLightbox(${p.id}, ${idx})">
+                <img src="${src}" class="p-slide-img" alt="${p.title}" onerror="this.src='https://placehold.co/500x500/efeff2/18181b?text=${encodeURIComponent(p.title)}'">
+              </div>`).join('')}
+          </div>
+          ${p.images.length > 1 ? `<div class="dots-row" id="gDots">${p.images.map((_, i) => `<span class="g-dot ${i === 0 ? 'act' : ''}"></span>`).join('')}</div>` : ''}
+          <button class="fit-toggle" onclick="toggleImgFit(this)">⛶ Фото целиком</button>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px;">
+          <div>
+            <h2 style="font-family:'Montserrat',sans-serif;font-size:19px;font-weight:800;line-height:1.25;">${p.title}</h2>
+            <div style="font-family:'Montserrat',sans-serif;font-size:21px;font-weight:900;margin-top:6px;">${p.price}</div>
+          </div>
+          <span style="background:#f4f4f5;padding:6px 11px;border-radius:11px;font-size:12px;font-weight:800;white-space:nowrap;">${p.size}</span>
+        </div>
+
+        <div style="display:flex;gap:8px;margin-bottom:14px;">
+          <button class="btn-secondary" onclick="toggleFav(${p.id}); openProduct(${p.id});">${liked ? '❤️ В избранном' : '🤍 В избранное'}</button>
+          <a href="${shareUrl}" target="_blank" class="btn-secondary" style="text-decoration:none;">↗ Поделиться</a>
+        </div>
+
+        <div style="background:#f8f8fa;border:1px solid var(--border);border-radius:18px;padding:12px 14px;margin-bottom:14px;font-size:13px;">
+          <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);"><span style="color:var(--muted);">Качество</span><b>${p.quality} ✅</b></div>
+          <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);"><span style="color:var(--muted);">Состояние</span><b>${p.condition}</b></div>
+          <div style="display:flex;justify-content:space-between;padding:6px 0;"><span style="color:var(--muted);">Статус</span><b>${p.status === 'available' ? 'В наличии' : 'SOLD'}</b></div>
+        </div>
+
+        <p style="font-size:13.5px;color:#52525b;line-height:1.55;margin-bottom:18px;">${p.desc}</p>
+
+        ${p.status === 'available'
+          ? `<a href="${buyUrl}" target="_blank" class="btn-primary">Хочу купить / написать @${SELLER}</a>`
+          : `<div class="btn-primary" style="background:#e4e4e7;color:#71717a;cursor:default;">Продано (SOLD)</div>`}
+
+        ${similar.length ? `
+          <div style="margin-top:22px;">
+            <div style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:13px;margin-bottom:10px;">Похожие вещи</div>
+            <div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;">
+              ${similar.map(s => `
+                <div onclick="openProduct(${s.id})" style="flex:0 0 125px;background:#f8f8fa;border:1px solid var(--border);border-radius:14px;overflow:hidden;cursor:pointer;">
+                  <img src="${s.images[0]}" style="width:100%;height:115px;object-fit:cover;">
+                  <div style="padding:7px 8px;">
+                    <div style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.title}</div>
+                    <div style="font-size:12px;font-weight:800;margin-top:2px;">${s.price}</div>
+                  </div>
+                </div>`).join('')}
+            </div>
+          </div>` : ''}
+      `;
+      document.getElementById('overlay').classList.add('open');
+    }
+
+    function toggleImgFit(btn) {
+      const imgs = document.querySelectorAll('.p-slide-img');
+      const isContain = imgs[0] && imgs[0].classList.contains('contain');
+      imgs.forEach(i => i.classList.toggle('contain', !isContain));
+      btn.innerText = !isContain ? '⛶ Заполнить' : '⛶ Фото целиком';
+    }
+
+    function updateGalleryDots(total) {
+      const track = document.getElementById('gTrack');
+      if (!track) return;
+      const idx = Math.round(track.scrollLeft / track.clientWidth);
+      document.querySelectorAll('#gDots .g-dot').forEach((d, i) => d.classList.toggle('act', i === idx));
+    }
+
+    function openLightbox(id, idx) {
+      const p = PRODUCTS.find(x => x.id === id);
+      if (!p) return;
+      lbImages = p.images;
+      lbIndex = idx;
+      updateLightbox();
+      document.getElementById('lightbox').classList.add('open');
+    }
+
+    function updateLightbox() {
+      const img = document.getElementById('lbImg');
+      img.classList.remove('zoomed');
+      img.src = lbImages[lbIndex];
+      document.getElementById('lbCounter').innerText = `${lbIndex + 1} / ${lbImages.length}`;
+    }
+
+    function stepLightbox(dir) {
+      if (lbImages.length <= 1) return;
+      lbIndex = (lbIndex + dir + lbImages.length) % lbImages.length;
+      updateLightbox();
+    }
+
+    function closeLightbox() { document.getElementById('lightbox').classList.remove('open'); }
+    function closeOverlay() { document.getElementById('overlay').classList.remove('open'); }
+
+    /* Шторка фильтров (без дёргания при переключении) */
+    function openFilterSheet(animate = true) {
+      if (animate) haptic('light');
+      const cats = ['Все', ...new Set(PRODUCTS.map(p => p.category))];
+      const brands = ['Все', ...new Set(PRODUCTS.map(p => p.brand))];
+      const sizes = ['Все', ...new Set(PRODUCTS.map(p => p.size))];
+      const count = getFilteredList().length;
+
+      const accHTML = (key, label, items, cur) => `
+        <div class="f-acc">
+          <div class="f-acc-head" onclick="fState.openSec = (fState.openSec === '${key}' ? null : '${key}'); openFilterSheet(false);">
+            <span>${label}</span>
+            <span style="color:${cur !== 'Все' ? '#18181b' : '#71717a'};font-size:13px;">${cur} ${fState.openSec === key ? '⌄' : '›'}</span>
+          </div>
+          ${fState.openSec === key ? `
+            <div class="f-chips">
+              ${items.map(v => `<button class="f-chip ${cur === v ? 'act' : ''}" onclick="fState.${key}='${v}'; openFilterSheet(false);">${v}</button>`).join('')}
+            </div>` : ''}
+        </div>`;
+
+      const sheet = document.getElementById('sheet');
+      sheet.classList.toggle('no-anim', !animate);
+      sheet.innerHTML = `
+        <div class="sheet-handle"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
+          <span onclick="resetFilters()" style="color:#71717a;font-weight:700;font-size:14px;cursor:pointer;">Сбросить</span>
+          <span style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:16px;">Фильтры</span>
+          <span onclick="applyFilters()" style="color:#18181b;font-weight:800;font-size:14px;cursor:pointer;">Готово</span>
+        </div>
+
+        <div style="font-size:11px;font-weight:800;color:#a1a1aa;letter-spacing:0.8px;margin-bottom:8px;">СОРТИРОВКА</div>
+        <div class="f-seg">
+          <button class="${fState.sort === 'new' ? 'act' : ''}" onclick="fState.sort='new'; openFilterSheet(false);">Новые</button>
+          <button class="${fState.sort === 'cheap' ? 'act' : ''}" onclick="fState.sort='cheap'; openFilterSheet(false);">Дешевле</button>
+          <button class="${fState.sort === 'expensive' ? 'act' : ''}" onclick="fState.sort='expensive'; openFilterSheet(false);">Дороже</button>
+        </div>
+
+        ${accHTML('cat', 'Категория', cats, fState.cat)}
+        ${accHTML('brand', 'Бренд', brands, fState.brand)}
+        ${accHTML('size', 'Размер', sizes, fState.size)}
+
+        <button class="btn-primary" style="margin-top:10px;" onclick="applyFilters()">Показать ${count}</button>
+      `;
+      document.getElementById('overlay').classList.add('open');
+    }
+
+    function resetFilters() {
+      fState = { sort: 'new', cat: 'Все', brand: 'Все', size: 'Все', openSec: null };
+      openFilterSheet(false);
+    }
+
+    function applyFilters() {
+      closeOverlay();
+      render(false);
+    }
+
+    function render(withSlide = false) {
+      const app = document.getElementById('app');
+      const avail = PRODUCTS.filter(p => p.status === 'available');
+      const sold = PRODUCTS.filter(p => p.status === 'sold');
+      document.getElementById('availBadge').innerText = avail.length;
+
+      let content = '';
+
+      if (tab === 'catalog') {
+        const list = getFilteredList();
+        const activeCount = (fState.cat !== 'Все') + (fState.brand !== 'Все') + (fState.size !== 'Все') + (fState.sort !== 'new');
+        content = `
+          <input class="search-input" type="text" placeholder="Поиск вещей и брендов..." value="${query}" oninput="query=this.value; render(false);">
+          <div class="top-controls">
+            <button class="filter-open-btn" onclick="openFilterSheet(true)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/></svg>
+              <span>Фильтры${activeCount ? ` · ${activeCount}` : ''}</span>
+            </button>
+            <span style="font-size:12.5px;color:var(--muted);font-weight:700;">В наличии: ${list.length}</span>
+          </div>
+          ${cardsHTML(list)}`;
+      }
+
+      if (tab === 'brands') {
+        const brands = [...new Set(PRODUCTS.map(p => p.brand))];
+        content = `
+          <h2 style="font-family:'Montserrat',sans-serif;font-size:18px;font-weight:800;margin-bottom:14px;">Бренды</h2>
+          ${brands.map(b => `
+            <div class="list-item" onclick="fState.brand='${b}'; switchTab('catalog');">
+              <span>${b}</span>
+              <span style="background:#18181b;color:#fff;padding:3px 9px;border-radius:10px;font-size:12px;">${avail.filter(p => p.brand === b).length}</span>
+            </div>`).join('')}`;
+      }
+
+      if (tab === 'categories') {
+        const cats = [...new Set(PRODUCTS.map(p => p.category))];
+        content = `
+          <h2 style="font-family:'Montserrat',sans-serif;font-size:18px;font-weight:800;margin-bottom:14px;">Категории</h2>
+          ${cats.map(c => `
+            <div class="list-item" onclick="fState.cat='${c}'; switchTab('catalog');">
+              <span>${c}</span>
+              <span style="background:#18181b;color:#fff;padding:3px 9px;border-radius:10px;font-size:12px;">${avail.filter(p => p.category === c).length}</span>
+            </div>`).join('')}`;
+      }
+
+      if (tab === 'archive') {
+        content = `
+          <h2 style="font-family:'Montserrat',sans-serif;font-size:18px;font-weight:800;margin-bottom:14px;">Архив (Sold)</h2>
+          ${cardsHTML(sold)}`;
+      }
+
+                  if (tab === 'profile') {
+        const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user : null;
+        const name = u ? `${u.first_name} ${u.last_name || ''}`.trim() : 'Гость TBM';
+        const handle = u && u.username ? `@${u.username}` : '@buyer';
+        const favItems = PRODUCTS.filter(p => favs.includes(p.id));
+
+        if (!window.tbmState) {
+          window.tbmState = {
+            mTab: 'Верх',
+            saved: false,
+            meas: JSON.parse(localStorage.getItem('tbm_meas') || '{"h":"","t1":"","t2":"","t3":"","t4":"","b1":"","b2":"","s1":"","s2":""}'),
+            prefs: JSON.parse(localStorage.getItem('tbm_prefs') || '{"blur":18,"bright":100,"accent":"#18181b","wm":true,"calm":false,"notif":true}')
+          };
+        }
+        const st = window.tbmState;
+        const colors = ['#18181b', '#6366f1', '#ec4899', '#10b981', '#f59e0b'];
+
+        content = `
+          <style>
+            .p-ava-wrap { position: relative; width: 68px; height: 68px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+            .p-ava-core { width: 48px; height: 48px; border-radius: 50%; background: var(--text); color: #fff; display: flex; align-items: center; justify-content: center; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 19px; z-index: 2; }
+            .p-ava-track { position: absolute; inset: 4px; border-radius: 50%; border: 1.5px dashed rgba(24,24,27,0.14); pointer-events: none; }
+            .p-ava-rotor { position: absolute; inset: 0; animation: pOrbit 5.5s linear infinite; pointer-events: none; z-index: 3; }
+            .p-ava-trail { position: absolute; inset: 4px; border-radius: 50%; background: conic-gradient(from 195deg, transparent 0deg, rgba(24,24,27,0.03) 75deg, rgba(24,24,27,0.38) 155deg, transparent 168deg); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); }
+            .p-ava-car { position: absolute; top: -5px; left: 50%; transform: translateX(-50%); width: 28px; height: 17px; display: flex; align-items: center; justify-content: center; }
+            @keyframes pOrbit { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+            .p-box { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 16px; margin-bottom: 14px; backdrop-filter: blur(12px); }
+            .p-sec { font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: 0.8px; text-transform: uppercase; margin: 18px 0 8px; }
+            .p-inp { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: rgba(24,24,27,0.03); font-size: 13.5px; font-weight: 600; color: var(--text); outline: none; }
+            .p-tabs { display: flex; gap: 4px; background: rgba(24,24,27,0.05); padding: 4px; border-radius: 13px; margin: 12px 0 10px; }
+            .p-tab { flex: 1; padding: 8px; border: none; border-radius: 10px; background: transparent; font-weight: 700; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+            .p-tab.act { background: #fff; color: var(--text); box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
+            .p-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; font-weight: 700; }
+            .p-row:last-child { border-bottom: none; padding-bottom: 2px; }
+            .p-row:first-child { padding-top: 2px; }
+            .p-dot { width: 26px; height: 26px; border-radius: 50%; cursor: pointer; border: 2px solid #fff; box-shadow: 0 0 0 1.5px rgba(0,0,0,0.12); }
+            .p-dot.act { transform: scale(1.15); box-shadow: 0 0 0 2px var(--text); }
+            .p-btn { width: 100%; margin-top: 12px; padding: 12px; border-radius: 13px; border: 1px solid var(--border); background: rgba(24,24,27,0.05); font-weight: 700; font-size: 13.5px; color: var(--text); cursor: pointer; }
+          </style>
+
+          <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px;">
+            <div class="p-ava-wrap">
+              <div class="p-ava-track"></div>
+              <div class="p-ava-rotor"><div class="p-ava-trail"></div><div class="p-ava-car" id="profileOrbitCar"></div></div>
+              <div class="p-ava-core">${name[0]}</div>
+            </div>
+            <div>
+              <div style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:18px;">${name}</div>
+              <div style="font-size:13px;color:var(--muted);font-weight:600;">${handle}</div>
+            </div>
+          </div>
+
+                   <style>
+            .club-card { position: relative; overflow: hidden; cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
+            .club-card:active { transform: scale(0.98); }
+            .club-card::after { content: ""; position: absolute; top: 0; left: -120%; width: 65%; height: 100%; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.65), transparent); transform: skewX(-20deg); animation: clubShine 4.5s infinite; pointer-events: none; }
+            @keyframes clubShine { 0%, 65% { left: -120%; } 100% { left: 160%; } }
+            .club-modal { position: fixed; inset: 0; background: rgba(24,24,27,0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 650; display: none; align-items: flex-end; justify-content: center; }
+            .club-modal.open { display: flex; }
+            .club-sheet { background: #ffffff; width: 100%; max-width: 540px; border-radius: 28px 28px 0 0; padding: 14px 18px 28px; box-shadow: 0 -12px 40px rgba(0,0,0,0.14); animation: clubUp 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+            @keyframes clubUp { from { transform: translateY(100%); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+            .lvl-item { display: flex; align-items: center; gap: 12px; background: #f8f8fa; border: 1px solid rgba(24,24,27,0.08); border-radius: 18px; padding: 14px; margin-bottom: 10px; }
+            .lvl-badge { background: var(--tbm-accent, #18181b); color: #fff; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 13px; padding: 8px 11px; border-radius: 12px; flex-shrink: 0; }
+          </style>
+
+                              <div class="p-box club-card" onclick="openClubModal()" style="padding:18px;border:1.5px solid rgba(239,68,68,0.28);background:linear-gradient(145deg, rgba(255,255,255,0.95) 0%, rgba(254,242,242,0.75) 100%);box-shadow:0 8px 24px rgba(239,68,68,0.07);">
+            <div style="display:flex;align-items:center;gap:14px;">
+              <div style="position:relative;width:46px;height:46px;border-radius:15px;background:#ef4444;color:#fff;display:flex;align-items:center;justify-content:center;font-family:'Montserrat',sans-serif;font-weight:800;font-size:14px;flex-shrink:0;box-shadow:0 6px 16px rgba(239,68,68,0.3);">
+                TBM
+                <span style="position:absolute;top:-3px;right:-3px;width:11px;height:11px;border-radius:50%;background:#ef4444;border:2px solid #fff;box-shadow:0 0 8px rgba(239,68,68,0.6);"></span>
+              </div>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+                  <span style="font-size:10.5px;font-weight:800;color:#ef4444;letter-spacing:1px;">КЛУБ TBM</span>
+                  <span style="font-size:11.5px;font-weight:700;color:#ef4444;background:rgba(239,68,68,0.09);padding:3px 9px;border-radius:9px;">Уровни ›</span>
+                </div>
+                <div style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:16px;color:var(--text);line-height:1.25;">Новичок</div>
+                <div style="font-size:12px;color:var(--muted);margin-top:3px;font-weight:500;">0 баллов • до скидки 5% ещё 3 заказа</div>
+              </div>
+            </div>
+
+            <div style="margin-top:16px;">
+              <div style="height:5px;background:rgba(239,68,68,0.12);border-radius:6px;overflow:hidden;margin-bottom:10px;">
+                <div style="width:12%;height:100%;background:#ef4444;border-radius:6px;box-shadow:0 0 8px rgba(239,68,68,0.4);"></div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:5px;text-align:center;">
+                <div style="background:#18181b;border-radius:10px;padding:5px 2px;">
+                  <div style="font-size:10px;font-weight:800;color:#ffffff;">Старт</div>
+                  <div style="font-size:9.5px;color:rgba(255,255,255,0.7);margin-top:1px;">0 б.</div>
+                </div>
+                <div style="background:rgba(239,68,68,0.07);border-radius:10px;padding:5px 2px;">
+                  <div style="font-size:10.5px;font-weight:800;color:#ef4444;">-5%</div>
+                  <div style="font-size:9.5px;color:var(--muted);margin-top:1px;">3 балла</div>
+                </div>
+                <div style="background:rgba(239,68,68,0.07);border-radius:10px;padding:5px 2px;">
+                  <div style="font-size:10.5px;font-weight:800;color:#ef4444;">-15%</div>
+                  <div style="font-size:9.5px;color:var(--muted);margin-top:1px;">5 баллов</div>
+                </div>
+                <div style="background:rgba(239,68,68,0.07);border-radius:10px;padding:5px 2px;">
+                  <div style="font-size:10.5px;font-weight:800;color:#ef4444;">-30%</div>
+                  <div style="font-size:9.5px;color:var(--muted);margin-top:1px;">10 баллов</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+
+
+
+          <div class="p-box" style="display:grid;grid-template-columns:1fr 1fr;padding:14px 16px;">
+            <div style="border-right:1px solid var(--border);padding-right:12px;"><div style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:21px;">${favItems.length}</div><div style="font-size:10px;font-weight:800;color:var(--muted);">ИЗБРАННОЕ</div></div>
+            <div style="padding-left:16px;"><div style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:21px;">0</div><div style="font-size:10px;font-weight:800;color:var(--muted);">БАЛЛЫ TBM</div></div>
+          </div>
+
+          <div class="p-sec">Избранное</div>
+          ${favItems.length ? cardsHTML(favItems) : '<div style="text-align:center;color:var(--muted);padding:18px 0;font-size:13px;">Нажми ♡ на вещи — она появится здесь.</div>'}
+          <div class="p-sec">Мои мерки</div>
+          <div class="p-box">
+            <div style="font-size:10.5px;font-weight:800;color:var(--muted);margin-bottom:5px;">РОСТ, СМ</div>
+            <input class="p-inp" type="number" placeholder="например 175" value="${st.meas.h}" oninput="tbmState.meas.h=this.value">
+            <div class="p-tabs">${['Верх', 'Низ', 'Обувь'].map(x => `<button class="p-tab ${st.mTab === x ? 'act' : ''}" onclick="tbmState.mTab='${x}';render(false)">${x}</button>`).join('')}</div>
+            <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:10px;">Померь свою любимую вещь в сантиметрах, чтобы легко сверять с замерами в карточке.</div>
+            ${st.mTab === 'Верх' ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><div><small style="color:var(--muted);font-weight:700;">ДЛИНА</small><input class="p-inp" type="number" placeholder="см" value="${st.meas.t1}" oninput="tbmState.meas.t1=this.value"></div><div><small style="color:var(--muted);font-weight:700;">ГРУДЬ</small><input class="p-inp" type="number" placeholder="см" value="${st.meas.t2}" oninput="tbmState.meas.t2=this.value"></div><div><small style="color:var(--muted);font-weight:700;">ПЛЕЧИ</small><input class="p-inp" type="number" placeholder="см" value="${st.meas.t3}" oninput="tbmState.meas.t3=this.value"></div><div><small style="color:var(--muted);font-weight:700;">РУКАВ</small><input class="p-inp" type="number" placeholder="см" value="${st.meas.t4}" oninput="tbmState.meas.t4=this.value"></div></div>` : ''}
+            ${st.mTab === 'Низ' ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><div><small style="color:var(--muted);font-weight:700;">ДЛИНА</small><input class="p-inp" type="number" placeholder="см" value="${st.meas.b1}" oninput="tbmState.meas.b1=this.value"></div><div><small style="color:var(--muted);font-weight:700;">ПОЯС</small><input class="p-inp" type="number" placeholder="см" value="${st.meas.b2}" oninput="tbmState.meas.b2=this.value"></div></div>` : ''}
+            ${st.mTab === 'Обувь' ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><div><small style="color:var(--muted);font-weight:700;">СТЕЛЬКА (СМ)</small><input class="p-inp" type="number" placeholder="27.5" value="${st.meas.s1}" oninput="tbmState.meas.s1=this.value"></div><div><small style="color:var(--muted);font-weight:700;">РАЗМЕР EU</small><input class="p-inp" type="number" placeholder="42" value="${st.meas.s2}" oninput="tbmState.meas.s2=this.value"></div></div>` : ''}
+            <button class="p-btn" onclick="saveTbmMeas()">${st.saved ? 'Всё сохранено ✓' : 'Сохранить мерки'}</button>
+          </div>
+
+          <div class="p-sec">Уведомления</div>
+                    <div class="p-box" style="display:flex;justify-content:space-between;align-items:center;gap:14px;">
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:13.5px;font-weight:700;color:var(--text);">Уведомлять о пополнении</div>
+              <div style="font-size:11.5px;color:var(--muted);font-weight:500;margin-top:2px;">Бот напишет, когда привезут новые вещи</div>
+            </div>
+            <input type="checkbox" ${st.prefs.notif ? 'checked' : ''} onchange="tbmState.prefs.notif=this.checked;applyTbmPrefs()" style="width:20px;height:20px;flex-shrink:0;cursor:pointer;accent-color:var(--tbm-accent,#18181b);">
+          </div>
+
+
+          <div class="p-sec">Оформление</div>
+          <div class="p-box">
+            <div class="p-row"><span>Размытие фона</span><input type="range" min="0" max="40" value="${st.prefs.blur}" oninput="tbmState.prefs.blur=this.value;applyTbmPrefs()" style="accent-color:var(--tbm-accent,#18181b);"></div>
+            <div class="p-row"><span>Яркость фона</span><input type="range" min="70" max="120" value="${st.prefs.bright}" oninput="tbmState.prefs.bright=this.value;applyTbmPrefs()" style="accent-color:var(--tbm-accent,#18181b);"></div>
+            <div class="p-row"><span>Цвет акцента</span><div style="display:flex;gap:8px;">${colors.map(c => `<div class="p-dot ${st.prefs.accent === c ? 'act' : ''}" style="background:${c};" onclick="tbmState.prefs.accent='${c}';applyTbmPrefs();render(false)"></div>`).join('')}</div></div>
+            <div class="p-row"><span>Логотип TBM на фоне</span><input type="checkbox" ${st.prefs.wm ? 'checked' : ''} onchange="tbmState.prefs.wm=this.checked;applyTbmPrefs()" style="width:18px;height:18px;accent-color:var(--tbm-accent,#18181b);"></div>
+            <div class="p-row"><div><div>Спокойный режим</div><div style="font-size:11.5px;color:var(--muted);font-weight:500;">Без анимаций — быстрее на старых телефонах</div></div><input type="checkbox" ${st.prefs.calm ? 'checked' : ''} onchange="tbmState.prefs.calm=this.checked;applyTbmPrefs()" style="width:18px;height:18px;accent-color:var(--tbm-accent,#18181b);"></div>
+            <div style="padding-top:10px;"><span onclick="resetTbmPrefs()" style="color:var(--tbm-accent,#18181b);font-size:13px;font-weight:800;cursor:pointer;">Сбросить по умолчанию</span></div>
+          </div>
+
+          <div style="text-align:center;color:var(--muted);font-size:12px;margin-top:24px;line-height:1.7;">
+            <div>create by <b style="color:var(--text);">@v2cry</b></div>
+            <div>owner <b style="color:var(--text);">@coptmm</b></div>
+          </div>`;
+      }
+
+
+      const animClass = withSlide && slideDir ? slideDir : '';
+      app.innerHTML = `<div class="tab-pane ${animClass}">${content}</div>`;
+
+      if (tab === 'profile') {
+        const slot = document.getElementById('profileOrbitCar');
+        const hCanvas = document.getElementById('headerCarCanvas');
+        if (slot && hCanvas) {
+          const mini = document.createElement('canvas');
+          mini.width = hCanvas.width;
+          mini.height = hCanvas.height;
+          mini.style.width = '28px';
+          mini.style.height = '17px';
+          mini.getContext('2d').drawImage(hCanvas, 0, 0);
+          slot.appendChild(mini);
+        }
+      }
+    }        
+
+    window.saveTbmMeas = function() {
+      localStorage.setItem('tbm_meas', JSON.stringify(window.tbmState.meas));
+      window.tbmState.saved = true;
+      render(false);
+      setTimeout(() => { if (window.tbmState) { window.tbmState.saved = false; if (tab === 'profile') render(false); } }, 1800);
+    };
+
+       window.applyTbmPrefs = function() {
+      if (!window.tbmState) return;
+      const p = window.tbmState.prefs;
+      localStorage.setItem('tbm_prefs', JSON.stringify(p));
+      document.documentElement.style.setProperty('--tbm-accent', p.accent);
+      const bg = document.querySelector('.bg-blobs, .bg-layer');
+      if (bg) bg.style.filter = `blur(${p.blur}px) brightness(${p.bright / 100})`;
+            let wm = document.getElementById('tbmBgWatermark');
+      if (!wm) {
+        wm = document.createElement('div');
+        wm.id = 'tbmBgWatermark';
+        wm.style.cssText = 'position:fixed;inset:0;z-index:-1;display:flex;align-items:center;justify-content:center;pointer-events:none;overflow:hidden;';
+        document.body.appendChild(wm);
+      }
+      if (!wm.querySelector('canvas')) {
+        const src = document.getElementById('headerCarCanvas');
+        if (src && src.width > 0) {
+          const bgCar = document.createElement('canvas');
+          bgCar.width = src.width;
+          bgCar.height = src.height;
+          bgCar.style.cssText = 'width:260px;height:auto;opacity:0.055;filter:grayscale(1) contrast(1.1);transform:rotate(-8deg);transition:opacity 0.3s;';
+          bgCar.getContext('2d').drawImage(src, 0, 0);
+          wm.appendChild(bgCar);
+        }
+      }
+      wm.style.display = p.wm ? 'flex' : 'none';
+
+      wm.style.display = p.wm ? 'flex' : 'none';
+      let calmStyle = document.getElementById('tbmCalmStyle');
+      if (!calmStyle) {
+        calmStyle = document.createElement('style');
+        calmStyle.id = 'tbmCalmStyle';
+        document.head.appendChild(calmStyle);
+      }
+      calmStyle.textContent = p.calm ? '*, *::before, *::after { animation: none !important; transition: none !important; }' : '';
+    };
+
+    window.resetTbmPrefs = function() {
+      window.tbmState.prefs = { blur: 18, bright: 100, accent: '#18181b', wm: true, calm: false, notif: true };
+      applyTbmPrefs();
+      render(false);
+    };
+
+    if (window.tbmState) applyTbmPrefs();
+            window.openClubModal = function() {
+      if (!document.getElementById('tbmClubCss')) {
+        const s = document.createElement('style');
+        s.id = 'tbmClubCss';
+        s.textContent = `
+          .club-screen { position: fixed; inset: 0; background: #f8f8fa; z-index: 9999; display: none; flex-direction: column; overflow-y: auto; animation: clubSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+          @keyframes clubSlideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+          .club-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: rgba(248,248,250,0.9); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(24,24,27,0.06); }
+          .club-back { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(24,24,27,0.1); background: #fff; font-size: 18px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+          .hero-card { position: relative; border-radius: 26px; padding: 26px 20px; text-align: center; background: linear-gradient(145deg, #ffffff 0%, #f1f2f6 100%); border: 1.5px solid rgba(24,24,27,0.1); box-shadow: 0 18px 40px rgba(24,24,27,0.08); overflow: hidden; transform-style: preserve-3d; transition: transform 0.15s ease-out; margin-bottom: 18px; }
+          .hero-glare { position: absolute; inset: 0; background: radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,0.9) 0%, transparent 60%); pointer-events: none; opacity: 0.8; }
+          .hero-logo { width: 64px; height: 64px; border-radius: 18px; background: var(--tbm-accent, #18181b); color: #fff; display: flex; align-items: center; justify-content: center; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 18px; margin: 0 auto 14px; box-shadow: 0 10px 24px rgba(24,24,27,0.22); }
+          .path-card { background: #ffffff; border: 1px solid rgba(24,24,27,0.08); border-radius: 20px; padding: 16px; margin-bottom: 10px; }
+          .path-card.cur { border: 1.5px solid var(--tbm-accent, #18181b); box-shadow: 0 6px 20px rgba(24,24,27,0.06); }
+          .path-ico { width: 38px; height: 38px; border-radius: 12px; background: #f4f4f5; color: #18181b; display: flex; align-items: center; justify-content: center; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 12px; flex-shrink: 0; }
+          .path-card.cur .path-ico { background: var(--tbm-accent, #18181b); color: #fff; }
+        `;
+        document.head.appendChild(s);
+      }
+      let m = document.getElementById('tbmClubModal');
+      if (!m) {
+        m = document.createElement('div');
+        m.id = 'tbmClubModal';
+        m.className = 'club-screen';
+        document.body.appendChild(m);
+      }
+
+
+      const levels = [
+        { name: 'Новичок', pts: '0 баллов', desc: 'Ты только открыл двери TBM STORE. Сделай первые покупки, чтобы открыть скидки клуба.', perk: 'Базовый доступ', cur: true },
+        { name: 'Гость', pts: 'от 3 баллов', desc: 'Первый уровень привилегий для постоянных покупателей магазина.', perk: 'Скидка 5% на повторный заказ', cur: false },
+        { name: 'Свой', pts: 'от 5 баллов', desc: 'Повышенная скидка за серию покупок и приоритет на новые дропы.', perk: 'Скидка 15% на 5-й заказ', cur: false },
+        { name: 'VIP', pts: 'от 10 баллов', desc: 'Максимальный статус клуба TBM STORE с лучшими условиями.', perk: 'Скидка 30% на 10-й заказ', cur: false }
+      ];
+
+      m.innerHTML = `
+        <div class="club-top">
+          <button class="club-back" onclick="document.getElementById('tbmClubModal').style.display='none'">‹</button>
+          <span style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:16px;">Клуб TBM</span>
+        </div>
+
+        <div style="padding:18px 16px 36px;max-width:540px;width:100%;margin:0 auto;">
+          <div class="hero-card" id="clubHeroCard" onmousemove="tiltClubCard(event, this)" ontouchmove="tiltClubCard(event, this)" onmouseleave="resetClubCard(this)" ontouchend="resetClubCard(this)">
+            <div class="hero-glare"></div>
+            <div style="font-size:10.5px;font-weight:800;letter-spacing:1.2px;color:#71717a;margin-bottom:14px;">КЛУБ TBM • КАРТА</div>
+            <div class="hero-logo">TBM</div>
+            <div style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:24px;color:#18181b;margin-bottom:6px;">Новичок</div>
+            <div style="display:inline-flex;align-items:center;gap:6px;background:rgba(24,24,27,0.06);padding:6px 14px;border-radius:20px;font-size:12.5px;font-weight:700;color:#18181b;margin-bottom:14px;">
+              <span>★</span> <span>0 баллов клуба</span>
+            </div>
+            <div style="font-size:12px;color:#71717a;">Ещё не в клубе • До первой скидки 5% осталось 3 балла</div>
+          </div>
+
+          <div style="font-size:11px;font-weight:800;color:#71717a;letter-spacing:0.8px;margin-bottom:8px;">ТВОЙ ПРИВИЛЕГИРОВАННЫЙ СТАТУС</div>
+          <div class="path-card" style="margin-bottom:20px;">
+            <div style="font-weight:700;font-size:14px;color:#18181b;">Пока без клубной скидки</div>
+            <div style="font-size:12px;color:#71717a;margin-top:3px;">1 покупка в TBM STORE = 1 балл клуба</div>
+          </div>
+
+          <div style="font-size:11px;font-weight:800;color:#71717a;letter-spacing:0.8px;margin-bottom:10px;">ПУТЬ В КЛУБЕ</div>
+          ${levels.map(l => `
+            <div class="path-card ${l.cur ? 'cur' : ''}">
+              <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+                <div class="path-ico">TBM</div>
+                <div style="flex:1;">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:15px;">${l.name}</span>
+                    ${l.cur ? '<span style="background:var(--tbm-accent,#18181b);color:#fff;font-size:10px;font-weight:800;padding:2px 8px;border-radius:8px;">Ты сейчас</span>' : ''}
+                  </div>
+                </div>
+                <span style="font-size:12px;font-weight:700;color:#71717a;">${l.pts}</span>
+              </div>
+              <div style="font-size:12.5px;color:#52525b;line-height:1.45;margin-bottom:10px;">${l.desc}</div>
+              <div style="display:inline-block;background:#f4f4f5;color:#18181b;font-size:12px;font-weight:700;padding:6px 12px;border-radius:10px;">${l.perk}</div>
+            </div>
+          `).join('')}
+        </div>`;
+
+         m.style.cssText = 'position:fixed;inset:0;background:#f8f8fa;z-index:9999;display:flex;flex-direction:column;overflow-y:auto;';
+
+   try { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
+    };
+
+    window.tiltClubCard = function(e, el) {
+      const r = el.getBoundingClientRect();
+      const pt = e.touches ? e.touches[0] : e;
+      const x = (pt.clientX - r.left) / r.width;
+      const y = (pt.clientY - r.top) / r.height;
+      el.style.setProperty('--gx', (x * 100) + '%');
+      el.style.setProperty('--gy', (y * 100) + '%');
+      el.style.transform = `perspective(700px) rotateX(${(0.5 - y) * 14}deg) rotateY(${(x - 0.5) * 14}deg)`;
+    };
+
+    window.resetClubCard = function(el) {
+      el.style.transform = 'perspective(700px) rotateX(0deg) rotateY(0deg)';
+    };
+
+    render(false);
+        
+                 /* Чёрно-серая перекраска .ico-sq для всех 5 кнопок .dock */
+    if (!document.getElementById('tbmNavThemeCss')) {
+      const navCss = document.createElement('style');
+      navCss.id = 'tbmNavThemeCss';
+      navCss.textContent = `
+        .dock .nav-btn .ico-sq {
+          background: rgba(24, 24, 27, 0.06) !important;
+          color: #71717a !important;
+          box-shadow: none !important;
+        }
+        .dock .nav-btn svg {
+          stroke: #71717a !important;
+        }
+        .dock .nav-btn.active .ico-sq {
+          background: var(--tbm-accent, #18181b) !important;
+          color: #ffffff !important;
+          box-shadow: 0 6px 16px rgba(24, 24, 27, 0.24) !important;
+        }
+        .dock .nav-btn.active svg {
+          stroke: #ffffff !important;
+        }
+        .dock .nav-btn.active {
+          color: var(--tbm-accent, #18181b) !important;
+        }
+                #availBadge {
+          background: #ef4444 !important;
+          color: #ffffff !important;
+          border: 2px solid #ffffff !important;
+          box-shadow: 0 3px 8px rgba(239, 68, 68, 0.38) !important;
+        }
+                .list-item span:last-child {
+          background: #ef4444 !important;
+          background-color: #ef4444 !important;
+          color: #ffffff !important;
+          box-shadow: 0 3px 10px rgba(239, 68, 68, 0.28) !important;
+        }
+        .card-price, .price, [class*="price"] {
+          display: inline-flex !important;
+          align-items: center !important;
+          background: rgba(24, 24, 27, 0.06) !important;
+          border: 1px solid rgba(24, 24, 27, 0.06) !important;
+          padding: 4px 10px !important;
+          border-radius: 10px !important;
+          font-size: 13px !important;
+          font-weight: 800 !important;
+          color: #18181b !important;
+          margin-top: 4px !important;
+          width: fit-content !important;
+        }
+      `;
+      document.head.appendChild(navCss);
+    }
+          /* Барабан бонусов TBM STORE (ровный текст, звук, хлопушки) */
+    if (!window._tbmWheel24Init) {
+      window._tbmWheel24Init = true;
+      const TBM_PRIZES_6 = [
+        { label: 'Скидка 5%', sub: 'На любой заказ в TBM STORE', color: '#18181b', text: '#ffffff' },
+        { label: '+1 балл', sub: 'В копилку твоего клубного статуса', color: '#f4f4f5', text: '#18181b' },
+        { label: 'Скидка 10%', sub: 'Повышенная скидка на дроп', color: '#ef4444', text: '#ffffff' },
+        { label: 'Доставка 0 BYN', sub: 'Бесплатная доставка за наш счёт', color: '#ffffff', text: '#18181b' },
+        { label: '+2 балла', sub: 'Ускоренный путь к статусу VIP', color: '#27272a', text: '#ffffff' },
+        { label: 'Стикеры', sub: 'Фирменный набор стикеров к заказу', color: '#fee2e2', text: '#ef4444' }
+      ];
+
+      let tbmWheelTimer6 = null, audioCtx = null;
+
+            window.playWheelSound = function(type) {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const now = audioCtx.currentTime;
+          if (type === 'tick') {
+            const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(340, now);
+            o.frequency.exponentialRampToValueAtTime(160, now + 0.055);
+            g.gain.setValueAtTime(0.11, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+            o.connect(g); g.connect(audioCtx.destination);
+            o.start(now); o.stop(now + 0.06);
+          } else if (type === 'win') {
+            [440, 554.37, 659.25, 880].forEach((f, idx) => {
+              const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+              o.type = 'triangle';
+              o.frequency.setValueAtTime(f, now + idx * 0.085);
+              g.gain.setValueAtTime(0.15, now + idx * 0.085);
+              g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.085 + 0.5);
+              o.connect(g); g.connect(audioCtx.destination);
+              o.start(now + idx * 0.085); o.stop(now + idx * 0.085 + 0.52);
+            });
+          }
+        } catch (e) {}
+      };
+
+      
+
+      window.launchWheelConfetti = function(box) {
+        const cols = ['#ef4444', '#18181b', '#f59e0b', '#10b981', '#6366f1', '#ec4899'];
+        for (let i = 0; i < 42; i++) {
+          const p = document.createElement('div');
+          const a = Math.random() * Math.PI * 2, d = 80 + Math.random() * 140;
+          p.style.cssText = `position:absolute;left:50%;top:45%;width:${6+Math.random()*5}px;height:${4+Math.random()*4}px;background:${cols[i%cols.length]};border-radius:2px;pointer-events:none;z-index:20;transition:transform 1.15s cubic-bezier(0.16,1,0.3,1),opacity 1.15s ease;`;
+          box.appendChild(p);
+          requestAnimationFrame(() => { p.style.transform = `translate(${Math.cos(a)*d}px,${Math.sin(a)*d-30}px) rotate(${(Math.random()-0.5)*720}deg)`; p.style.opacity = '0'; });
+          setTimeout(() => p.remove(), 1200);
+        }
+      };
+
+      window.updateWheelTimerUI = function() {
+        const el = document.getElementById('tbmWheelTimer');
+        if (!el) return;
+        const left = (Number(localStorage.getItem('tbm_wheel_ts') || 0) + 86400000) - Date.now();
+        if (left <= 0) {
+          el.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:#10b981;display:inline-block;"></span> <span>Доступно сейчас • 1 прокрут в 24ч</span>`;
+        } else {
+          const s = Math.floor(left / 1000);
+          const t = [Math.floor(s/3600), Math.floor((s%3600)/60), s%60].map(n => String(n).padStart(2,'0')).join(':');
+          el.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:#ef4444;display:inline-block;"></span> <span>Следующий прокрут через <b>${t}</b></span>`;
+        }
+      };                        window.openBonusWheel = function() {
+        if (document.getElementById('tbmWheelOverlay')) return;
+        const ov = document.createElement('div');
+        ov.id = 'tbmWheelOverlay';
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(24,24,27,0.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+
+        const deg = 360 / TBM_PRIZES_6.length;
+        const grad = TBM_PRIZES_6.map((p, i) => `${p.color} ${i * deg}deg ${(i + 1) * deg}deg`).join(', ');
+        const isLocked = (Number(localStorage.getItem('tbm_wheel_ts') || 0) + 86400000) > Date.now();
+        const ticksHtml = Array.from({ length: 36 }, (_, i) =>
+          `<div style="position:absolute;inset:0;transform:rotate(${i * 10}deg);pointer-events:none;"><div style="width:${i % 3 === 0 ? 3 : 2}px;height:${i % 3 === 0 ? 9 : 5}px;background:${i % 3 === 0 ? '#18181b' : 'rgba(24,24,27,0.22)'};border-radius:3px;margin:2px auto 0;"></div></div>`
+        ).join('');
+
+        ov.innerHTML = `
+          <style>
+            @keyframes wPopCard { 0% { opacity: 0; transform: scale(0.84) translateY(16px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+            .w-box { background:#ffffff;width:100%;max-width:368px;border-radius:32px;padding:20px 18px 22px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.28),0 6px 0 #e4e4e7;position:relative;overflow:hidden;border:2.5px solid #18181b; }
+            .w-timer { display:inline-flex;align-items:center;gap:6px;background:#f4f4f5;color:#18181b;font-size:11.5px;font-weight:800;padding:6px 13px;border-radius:20px;margin-bottom:10px;border:1.5px solid rgba(24,24,27,0.12); }
+            .w-wrap { position:relative;width:272px;height:272px;margin:12px auto 18px;display:flex;align-items:center;justify-content:center; }
+            .w-disc { position:relative;width:244px;height:244px;border-radius:50%;border:4px solid #18181b;box-shadow:0 8px 0 #18181b, inset 0 0 18px rgba(0,0,0,0.14);overflow:hidden;background:conic-gradient(${grad}); }
+            .w-line { position:absolute;top:0;left:50%;width:2.5px;height:50%;margin-left:-1.25px;background:#18181b;transform-origin:50% 100%;opacity:0.35;pointer-events:none; }
+            .w-spoke { position:absolute;top:0;left:50%;width:76px;height:50%;margin-left:-38px;transform-origin:50% 100%;display:flex;align-items:flex-start;justify-content:center;padding-top:20px;font-family:'Montserrat',sans-serif;font-weight:900;font-size:10.5px;line-height:1.15;text-align:center;pointer-events:none; }
+            .w-hub { position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:58px;height:58px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#27272a,#18181b);color:#fff;border:3.5px solid #fff;box-shadow:0 0 0 3px #18181b, 0 6px 14px rgba(0,0,0,0.3);font-family:'Montserrat',sans-serif;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;z-index:4; }
+            .w-ptr { position:absolute;top:2px;left:50%;transform:translateX(-50%);z-index:6;filter:drop-shadow(0 4px 8px rgba(239,68,68,0.55)); }
+            .w-win-card { background:linear-gradient(145deg,#18181b 0%,#27272a 100%);color:#fff;border-radius:24px;padding:18px 16px;margin:12px 0 14px;animation:wPopCard 0.35s cubic-bezier(0.22,1,0.36,1);border:2px solid #ef4444;box-shadow:0 8px 0 #18181b; }
+            .w-btn { width:100%;padding:15px;border-radius:18px;border:2.5px solid #18181b;background:#ef4444;color:#fff;font-family:'Montserrat',sans-serif;font-weight:800;font-size:15px;cursor:pointer;box-shadow:0 5px 0 #18181b;transition:transform 0.12s,box-shadow 0.12s; }
+            .w-btn:active { transform:translateY(4px);box-shadow:0 1px 0 #18181b; }
+          </style>
+          <div class="w-box" id="tbmWheelCardBox">
+            <button onclick="closeBonusWheel()" style="position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:50%;border:2px solid #18181b;background:#f4f4f5;font-weight:900;cursor:pointer;color:#18181b;">✕</button>
+            <div class="w-timer" id="tbmWheelTimer"></div>
+            <div style="font-family:'Montserrat',sans-serif;font-weight:900;font-size:20px;color:#18181b;">БАРАБАН БОНУСОВ</div>
+            <div style="font-size:12px;color:#71717a;margin-top:2px;font-weight:600;">Крути барабан и забери привилегию TBM</div>
+            <div id="tbmWheelStage">
+              <div class="w-wrap">
+                ${ticksHtml}
+                <svg class="w-ptr" width="32" height="36" viewBox="0 0 32 36"><path d="M16 34 L30 4 L16 11 L2 4 Z" fill="#ef4444" stroke="#18181b" stroke-width="2.5" stroke-linejoin="round"/></svg>
+                <div class="w-disc" id="tbmWheelDisc">
+                  ${TBM_PRIZES_6.map((_, i) => `<div class="w-line" style="transform:rotate(${i * deg}deg);"></div>`).join('')}
+                  ${TBM_PRIZES_6.map((p, i) => `<div class="w-spoke" style="color:${p.text};transform:rotate(${i * deg + deg / 2}deg);">${p.label}</div>`).join('')}
+                </div>
+                <div class="w-hub">TBM</div>
+              </div>
+            </div>
+            <div id="tbmWheelWinBox"></div>
+            <button class="w-btn" id="tbmWheelBtn" onclick="${isLocked ? 'closeBonusWheel()' : 'spinBonusWheel()'}">${isLocked ? 'Далее' : 'Крутить'}</button>
+          </div>`;
+
+        document.body.appendChild(ov);
+        updateWheelTimerUI();
+        clearInterval(tbmWheelTimer6);
+        tbmWheelTimer6 = setInterval(updateWheelTimerUI, 1000);
+      };
+
+
+      window.closeBonusWheel = function() {
+  clearInterval(tbmWheelTimer6);
+  const ov = document.getElementById('tbmWheelOverlay');
+  if (!ov || ov.dataset.closing) return;
+  ov.dataset.closing = '1';
+  ov.style.transition = 'opacity 0.34s ease';
+  ov.style.opacity = '0';
+  const box = document.getElementById('tbmWheelCardBox');
+  if (box) {
+    box.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.34s ease';
+    box.style.transform = 'translateY(36px) scale(0.92)';
+    box.style.opacity = '0';
+  }
+  setTimeout(() => ov.remove(), 350);
+};
+
+
+                        window.spinBonusWheel = function() {
+        const btn = document.getElementById('tbmWheelBtn'), disc = document.getElementById('tbmWheelDisc');
+        if (!btn || btn.dataset.spinning) return;
+        btn.dataset.spinning = '1'; btn.style.opacity = '0.7'; btn.innerText = 'Крутим...';
+
+        const deg = 360 / TBM_PRIZES_6.length;
+        const winIdx = Math.floor(Math.random() * TBM_PRIZES_6.length);
+        const totalDeg = 360 * 6 + (360 - (winIdx * deg + deg / 2));
+        disc.style.transition = 'transform 6s cubic-bezier(0.1, 0.88, 0.16, 1)';
+        disc.style.transform = `rotate(${totalDeg}deg)`;
+
+        const start = performance.now(), dur = 6000;
+        let lastStep = -1;
+
+        function tickSync(now) {
+          const t = Math.min((now - start) / dur, 1);
+          const ease = 1 - Math.pow(1 - t, 3.6);
+          const step = Math.floor((ease * totalDeg) / deg);
+          if (step > lastStep) {
+            lastStep = step;
+            playWheelSound('tick');
+          }
+          if (t < 1) {
+            requestAnimationFrame(tickSync);
+          } else {
+            const prize = TBM_PRIZES_6[winIdx];
+            playWheelSound('win');
+            const box = document.getElementById('tbmWheelCardBox');
+            if (box) launchWheelConfetti(box);
+            localStorage.setItem('tbm_wheel_ts', String(Date.now()));
+            localStorage.setItem('tbm_welcome_prize', prize.label);
+            updateWheelTimerUI();
+
+            setTimeout(() => {
+              document.getElementById('tbmWheelStage').style.display = 'none';
+              document.getElementById('tbmWheelWinBox').innerHTML = `<div class="w-win-card"><div style="display:inline-block;background:#ef4444;color:#fff;font-size:10px;font-weight:800;padding:4px 10px;border-radius:10px;margin-bottom:10px;">ТВОЙ ВЫИГРЫШ</div><div style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:23px;margin-bottom:4px;">${prize.label}</div><div style="font-size:12.5px;color:rgba(255,255,255,0.72);margin-bottom:12px;">${prize.sub}</div><div style="background:rgba(255,255,255,0.08);border:1px dashed rgba(255,255,255,0.22);border-radius:12px;padding:8px 12px;font-size:11.5px;color:#fca5a5;font-weight:700;">Бонус сохранён • действует 24 часа</div></div>`;
+              btn.style.opacity = '1'; btn.style.background = '#18181b'; btn.innerText = 'Далее'; btn.onclick = () => closeBonusWheel();
+              try { if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
+            }, 500);
+          }
+        }
+        requestAnimationFrame(tickSync);
+      };
+
+
+
+      setTimeout(() => { if (Date.now() - Number(localStorage.getItem('tbm_wheel_ts') || 0) >= 86400000) openBonusWheel(); }, 2400);
+    }
+      /* Связка барабана бонусов с баллами и уровнями КЛУБА TBM */
+    if (!window._tbmClubPointsSync) {
+      window._tbmClubPointsSync = true;
+      window.getTbmPoints = () => Number(localStorage.getItem('tbm_club_points') || 0);
+
+      const baseSpin = window.spinBonusWheel;
+      const baseRender = window.render;
+
+      const origSetItem = localStorage.setItem.bind(localStorage);
+      localStorage.setItem = function(k, v) {
+        origSetItem(k, v);
+        if (k === 'tbm_welcome_prize') {
+          let add = 0;
+          if (v === '+1 балл') add = 1;
+          if (v === '+2 балла') add = 2;
+          if (add > 0) {
+            origSetItem('tbm_club_points', String(getTbmPoints() + add));
+          }
+          if (typeof tab !== 'undefined' && tab === 'profile') render(false);
+        }
+      };
+
+      window.render = function(withSlide = false) {
+        baseRender(withSlide);
+        const pts = getTbmPoints();
+        const activePrize = localStorage.getItem('tbm_welcome_prize');
+
+        if (tab === 'profile') {
+          let lvl = 'Новичок', nextText = `до скидки 5% ещё ${Math.max(0, 3 - pts)} б.`, pct = Math.min(100, Math.round((pts / 10) * 100));
+          if (pts >= 10) { lvl = 'VIP • Скидка 30%'; nextText = 'Максимальный статус клуба'; }
+          else if (pts >= 5) { lvl = 'Свой • Скидка 15%'; nextText = `до VIP (-30%) ещё ${10 - pts} б.`; }
+          else if (pts >= 3) { lvl = 'Гость • Скидка 5%'; nextText = `до «Свой» (-15%) ещё ${5 - pts} б.`; }
+
+          const clubCard = app.querySelector('.club-card');
+          if (clubCard) {
+            const titleEl = clubCard.querySelector('div[style*="font-size:16px"]');
+            const subEl = clubCard.querySelector('div[style*="font-size:12px"]');
+            const barEl = clubCard.querySelector('div[style*="height:100%"]');
+            if (titleEl) titleEl.innerText = lvl;
+            if (subEl) subEl.innerText = `${pts} баллов • ${nextText}`;
+            if (barEl) barEl.style.width = `${Math.max(10, pct)}%`;
+          }
+
+          app.querySelectorAll('.p-box div[style*="font-size:21px"]').forEach((el, idx) => {
+            if (idx === 1) el.innerText = String(pts);
+          });
+
+          if (activePrize && clubCard && !document.getElementById('tbmActiveBonusPill')) {
+            clubCard.insertAdjacentHTML('afterend', `
+              <div id="tbmActiveBonusPill" class="p-box" style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border:1px dashed rgba(239,68,68,0.4);background:rgba(239,68,68,0.04);">
+                              <div style="display:flex;align-items:center;gap:10px;">
+                <div style="width:30px;height:30px;border-radius:10px;background:rgba(239,68,68,0.12);color:#ef4444;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5" rx="1"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+                </div>
+                <div style="font-size:12.5px;font-weight:700;color:#18181b;">Активный бонус: <span style="color:#ef4444;">${activePrize}</span></div>
+              </div>
+
+                <span style="font-size:11px;color:#71717a;font-weight:600;">24ч</span>
+              </div>`);
+          }
+        }
+      };
+    }
+      /* Мультяшный барабан с 6 отсеками (полностью автономный) */
+const TBM_PRIZES_6 = [
+  { label: 'Скидка 5%', sub: 'На любой заказ в TBM STORE', color: '#18181b', text: '#ffffff' },
+  { label: '+1 балл', sub: 'В копилку твоего клубного статуса', color: '#f4f4f5', text: '#18181b' },
+  { label: 'Скидка 10%', sub: 'Повышенная скидка на дроп', color: '#ef4444', text: '#ffffff' },
+  { label: 'Доставка 0 BYN', sub: 'Бесплатная доставка за наш счёт', color: '#ffffff', text: '#18181b' },
+  { label: '+2 балла', sub: 'Ускоренный путь к статусу VIP', color: '#27272a', text: '#ffffff' },
+  { label: 'Стикеры', sub: 'Фирменный набор стикеров к заказу', color: '#fee2e2', text: '#ef4444' }
+];
+let tbmWheelTimer6 = null;
+
+window.openBonusWheel = function() {
+
+      if (document.getElementById('tbmWheelOverlay')) return;
+      const ov = document.createElement('div');
+      ov.id = 'tbmWheelOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(24,24,27,0.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+
+      const deg = 360 / TBM_PRIZES_6.length;
+      const grad = TBM_PRIZES_6.map((p, i) => `${p.color} ${i * deg}deg ${(i + 1) * deg}deg`).join(', ');
+      const isLocked = (Number(localStorage.getItem('tbm_wheel_ts') || 0) + 86400000) > Date.now();
+      const ticksHtml = Array.from({ length: 36 }, (_, i) =>
+        `<div style="position:absolute;inset:0;transform:rotate(${i * 10}deg);pointer-events:none;"><div style="width:${i % 3 === 0 ? 3 : 2}px;height:${i % 3 === 0 ? 9 : 5}px;background:${i % 3 === 0 ? '#18181b' : 'rgba(24,24,27,0.22)'};border-radius:3px;margin:2px auto 0;"></div></div>`
+      ).join('');
+
+      ov.innerHTML = `
+        <style>
+          @keyframes wPopCard { 0% { opacity: 0; transform: scale(0.84) translateY(16px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+          .w-box { background:#ffffff;width:100%;max-width:368px;border-radius:32px;padding:20px 18px 22px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.28),0 6px 0 #e4e4e7;position:relative;overflow:hidden;border:2.5px solid #18181b; }
+          .w-timer { display:inline-flex;align-items:center;gap:6px;background:#f4f4f5;color:#18181b;font-size:11.5px;font-weight:800;padding:6px 13px;border-radius:20px;margin-bottom:10px;border:1.5px solid rgba(24,24,27,0.12); }
+          .w-wrap { position:relative;width:272px;height:272px;margin:12px auto 18px;display:flex;align-items:center;justify-content:center; }
+          .w-disc { position:relative;width:244px;height:244px;border-radius:50%;border:4px solid #18181b;box-shadow:0 8px 0 #18181b,inset 0 0 18px rgba(0,0,0,0.14);overflow:hidden;background:conic-gradient(${grad}); }
+          .w-line { position:absolute;top:0;left:50%;width:2.5px;height:50%;margin-left:-1.25px;background:#18181b;transform-origin:50% 100%;opacity:0.35;pointer-events:none; }
+          .w-spoke { position:absolute;top:0;left:50%;width:76px;height:50%;margin-left:-38px;transform-origin:50% 100%;display:flex;align-items:flex-start;justify-content:center;padding-top:20px;font-family:'Montserrat',sans-serif;font-weight:900;font-size:10.5px;line-height:1.15;text-align:center;pointer-events:none; }
+          .w-hub { position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:58px;height:58px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#27272a,#18181b);color:#fff;border:3.5px solid #fff;box-shadow:0 0 0 3px #18181b,0 6px 14px rgba(0,0,0,0.3);font-family:'Montserrat',sans-serif;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;z-index:4; }
+          .w-ptr { position:absolute;top:2px;left:50%;transform:translateX(-50%);z-index:6;filter:drop-shadow(0 4px 8px rgba(239,68,68,0.55)); }
+          .w-win-card { background:linear-gradient(145deg,#18181b 0%,#27272a 100%);color:#fff;border-radius:24px;padding:18px 16px;margin:12px 0 14px;animation:wPopCard 0.35s cubic-bezier(0.22,1,0.36,1);border:2px solid #ef4444;box-shadow:0 8px 0 #18181b; }
+          .w-btn { width:100%;padding:15px;border-radius:18px;border:2.5px solid #18181b;background:#ef4444;color:#fff;font-family:'Montserrat',sans-serif;font-weight:800;font-size:15px;cursor:pointer;box-shadow:0 5px 0 #18181b;transition:transform 0.12s,box-shadow 0.12s; }
+          .w-btn:active { transform:translateY(4px);box-shadow:0 1px 0 #18181b; }
+        </style>
+        <div class="w-box" id="tbmWheelCardBox">
+          <button onclick="closeBonusWheel()" style="position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:50%;border:2px solid #18181b;background:#f4f4f5;font-weight:900;cursor:pointer;color:#18181b;">✕</button>
+          <div class="w-timer" id="tbmWheelTimer"></div>
+          <div style="font-family:'Montserrat',sans-serif;font-weight:900;font-size:20px;color:#18181b;">БАРАБАН БОНУСОВ</div>
+          <div style="font-size:12px;color:#71717a;margin-top:2px;font-weight:600;">Крути барабан и забери привилегию TBM</div>
+          <div id="tbmWheelStage">
+            <div class="w-wrap">
+              ${ticksHtml}
+              <svg class="w-ptr" width="32" height="36" viewBox="0 0 32 36"><path d="M16 34 L30 4 L16 11 L2 4 Z" fill="#ef4444" stroke="#18181b" stroke-width="2.5" stroke-linejoin="round"/></svg>
+              <div class="w-disc" id="tbmWheelDisc">
+                ${TBM_PRIZES_6.map((_, i) => `<div class="w-line" style="transform:rotate(${i * deg}deg);"></div>`).join('')}
+                ${TBM_PRIZES_6.map((p, i) => `<div class="w-spoke" style="color:${p.text};transform:rotate(${i * deg + deg / 2}deg);">${p.label}</div>`).join('')}
+              </div>
+              <div class="w-hub">TBM</div>
+            </div>
+          </div>
+          <div id="tbmWheelWinBox"></div>
+          <button class="w-btn" id="tbmWheelBtn" onclick="${isLocked ? 'closeBonusWheel()' : 'spinBonusWheel()'}">${isLocked ? 'Далее' : 'Крутить'}</button>
+        </div>`;
+
+      document.body.appendChild(ov);
+      updateWheelTimerUI();
+      clearInterval(tbmWheelTimer6);
+      tbmWheelTimer6 = setInterval(updateWheelTimerUI, 1000);
+    };
+
+    window.spinBonusWheel = function() {
+      const btn = document.getElementById('tbmWheelBtn'), disc = document.getElementById('tbmWheelDisc');
+      if (!btn || btn.dataset.spinning) return;
+      btn.dataset.spinning = '1'; btn.style.opacity = '0.7'; btn.innerText = 'Крутим...';
+
+      const deg = 360 / TBM_PRIZES_6.length;
+      const winIdx = Math.floor(Math.random() * TBM_PRIZES_6.length);
+      const totalDeg = 360 * 6 + (360 - (winIdx * deg + deg / 2));
+      disc.style.transition = 'transform 6s cubic-bezier(0.1, 0.88, 0.16, 1)';
+      disc.style.transform = `rotate(${totalDeg}deg)`;
+
+      const start = performance.now(), dur = 6000;
+      let lastStep = -1;
+
+      function tickSync(now) {
+        const t = Math.min((now - start) / dur, 1);
+        const ease = 1 - Math.pow(1 - t, 3.6);
+        const step = Math.floor((ease * totalDeg) / deg);
+        if (step > lastStep) { lastStep = step; playWheelSound('tick'); }
+        if (t < 1) {
+          requestAnimationFrame(tickSync);
+        } else {
+          const prize = TBM_PRIZES_6[winIdx];
+          playWheelSound('win');
+          const box = document.getElementById('tbmWheelCardBox'); if (box) launchWheelConfetti(box);
+          localStorage.setItem('tbm_wheel_ts', String(Date.now()));
+          localStorage.setItem('tbm_welcome_prize', prize.label);
+          updateWheelTimerUI();
+
+          setTimeout(() => {
+            document.getElementById('tbmWheelStage').style.display = 'none';
+            document.getElementById('tbmWheelWinBox').innerHTML = `<div class="w-win-card"><div style="display:inline-block;background:#ef4444;color:#fff;font-size:10px;font-weight:800;padding:4px 10px;border-radius:10px;margin-bottom:10px;">ТВОЙ ВЫИГРЫШ</div><div style="font-family:'Montserrat',sans-serif;font-weight:800;font-size:23px;margin-bottom:4px;">${prize.label}</div><div style="font-size:12.5px;color:rgba(255,255,255,0.72);margin-bottom:12px;">${prize.sub}</div><div style="background:rgba(255,255,255,0.08);border:1px dashed rgba(255,255,255,0.22);border-radius:12px;padding:8px 12px;font-size:11.5px;color:#fca5a5;font-weight:700;">Бонус сохранён • действует 24 часа</div></div>`;
+            btn.style.opacity = '1'; btn.style.background = '#18181b'; btn.innerText = 'Далее'; btn.onclick = () => closeBonusWheel();
+            try { if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
+          }, 500);
+        }
+      }
+      requestAnimationFrame(tickSync);
+    };
+  </script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+    
