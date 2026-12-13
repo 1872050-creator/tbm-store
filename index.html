@@ -252,6 +252,24 @@
       flex: 1; background: #f4f4f5; color: #18181b; border: none; border-radius: 14px;
       padding: 12px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
     }
+   .like-btn {
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+.like-btn.liked {
+  color: #ff2d55 !important;
+  animation: heartPop 0.38s cubic-bezier(0.17, 0.89, 0.32, 1.49);
+}
+.like-btn.liked svg {
+  fill: #ff2d55 !important;
+  stroke: #ff2d55 !important;
+}
+@keyframes heartPop {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.42); }
+  75%  { transform: scale(0.88); }
+  100% { transform: scale(1); }
+}
+ 
   </style>
 </head>
 <body>
@@ -522,7 +540,6 @@
       if (fState.cat !== 'Все') list = list.filter(p => p.category === fState.cat);
       if (fState.brand !== 'Все') list = list.filter(p => p.brand === fState.brand);
       if (fState.size !== 'Все') list = list.filter(p => p.size === fState.size);
-
       if (fState.sort === 'cheap') list.sort((a, b) => parsePrice(a.price) - parsePrice(b.price));
       if (fState.sort === 'expensive') list.sort((a, b) => parsePrice(b.price) - parsePrice(a.price));
       if (fState.sort === 'new') list.sort((a, b) => b.id - a.id);
@@ -540,7 +557,7 @@
       <div class="card-img-wrap">
         <img src="${p.images[0]}" alt="${p.title}" onerror="this.src='images/logo.png'">
         ${p.isNew ? '<span style="position:absolute;top:10px;left:10px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px;letter-spacing:0.5px;z-index:2">NEW</span>' : ''}
-        <button class="like-btn ${liked ? 'liked' : ''}" onclick="event.stopPropagation();toggleFav(${p.id})">
+        <button class="like-btn ${liked ? 'liked' : ''}" onclick="event.stopPropagation();toggleFav(${p.id}, event)">
           <svg viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor" fill="${liked ? 'currentColor' : 'none'}"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
         </button>
       </div>
