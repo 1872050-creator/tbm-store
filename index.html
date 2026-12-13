@@ -1508,11 +1508,11 @@ window.openBonusWheel = function() {
     };
       /* Автоматическая подгрузка новых товаров и статусов SOLD из Supabase */
     (async function syncTbmSupabase() {
-      const SB_URL = 'https://supabase.co';
+      const SB_URL = 'https://uziaeicbdpethfjxmxme.supabase.co';
       const SB_KEY = 'sb_publishable__tg-LmeDIyCNy-wrvPNaXw_HyJn2Bj5';
       try {
         const res = await fetch(`${SB_URL}/rest/v1/products?select=*&order=id.desc`, {
-          headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` }
+          headers: { apikey: SB_KEY }
         });
         if (!res.ok) return;
         const rows = await res.json();
