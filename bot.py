@@ -26,7 +26,6 @@ from aiogram.types import (
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
-# 1. Читаем переменные окружения + резервное автоизвлечение из index.html
 BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
 
 SB_URL = (
@@ -157,6 +156,25 @@ def compress_to_base64(raw_bytes: bytes) -> str:
     return f"data:image/jpeg;base64,{b64}"
 
 
+async def detect_image_column(session: aiohttp.ClientSession) -> str:
+    try:
+        async with session.get(
+            f"{SB_URL}/rest/v1/products?limit=1",
+            headers=sb_headers(),
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as resp:
+            if resp.status == 200:
+                rows = await resp.json()
+                if rows and isinstance(rows, list) and len(rows) > 0:
+                    keys = set(rows[0].keys())
+                    for candidate in ("image", "img", "photo", "photo_url", "image_url", "pic", "picture"):
+                        if candidate in keys:
+                            return candidate
+    except Exception as e:
+        logging.warning(f"Column auto-detect failed: {e}")
+    return "image"
+
+
 router = Router()
 
 
@@ -228,7 +246,7 @@ async def step_photo(message: Message, state: FSMContext, bot: Bot):
         file_bytes_io = await bot.download_file(file_info.file_path)
         raw_bytes = file_bytes_io.read()
         data_url = await asyncio.to_thread(compress_to_base64, raw_bytes)
-        await state.update_data(img=data_url)
+        await state.update_data(img_data=data_url)
         await state.set_state(AddItem.title)
         await wait_msg.edit_text(
             "✅ Фото готово!\n\n"
@@ -345,55 +363,83 @@ async def step_desc(message: Message, state: FSMContext):
 
     if not SB_URL or not SB_KEY:
         await message.answer(
-            "❌ Ошибка конфигурации: не найдены адрес или ключ Supabase ни в переменных Render, ни в index.html.",
+            "❌ Ошибка конфигурации: не найдены адрес или ключ Supabase.",
             reply_markup=main_kb(),
         )
         return
 
-    payload = {
-        "title": data.get("title", "Товар"),
-        "brand": data.get("brand", ""),
-        "category": data.get("category", "Одежда"),
-        "price": data.get("price", 0),
-        "size": data.get("size", ""),
-        "measurements": data.get("measurements", ""),
-        "quality": data.get("quality", "Люкс 1:1 ✅"),
-        "condition": data.get("condition", "Новое с бирками"),
-        "desc": desc_val,
-        "status": "avail",
-        "is_new": True,
-        "img": data.get("img", ""),
-    }
-
     wait_msg = await message.answer("⏳ Публикую товар на витрину...")
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.post(
-                f"{SB_URL}/rest/v1/products",
-                headers=sb_headers(),
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=20),
-            ) as resp:
-                resp_text = await resp.text()
-                if resp.status in (200, 201):
-                    await wait_msg.delete()
-                    await message.answer(
-                        f"✅ <b>Товар успешно добавлен на витрину!</b>\n\n"
-                        f"• <b>Название:</b> {payload['title']}\n"
-                        f"• <b>Бренд:</b> {payload['brand']}\n"
-                        f"• <b>Категория:</b> {payload['category']}\n"
-                        f"• <b>Цена:</b> {payload['price']} BYN\n"
-                        f"• <b>Качество:</b> {payload['quality']}\n"
-                        f"• <b>Состояние:</b> {payload['condition']}",
-                        parse_mode="HTML",
-                        reply_markup=main_kb(),
-                    )
-                else:
-                    await wait_msg.edit_text(
-                        f"❌ Ошибка сохранения в базу ({resp.status}):\n{resp_text[:400]}",
-                        parse_mode="HTML",
-                    )
-                    await message.answer("Вернулись в меню:", reply_markup=main_kb())
+            img_col = await detect_image_column(session)
+            candidates = [img_col] + [c for c in ("image", "img", "photo", "photo_url", "image_url") if c != img_col]
+
+            base_payload = {
+                "title": data.get("title", "Товар"),
+                "brand": data.get("brand", ""),
+                "category": data.get("category", "Одежда"),
+                "price": data.get("price", 0),
+                "size": data.get("size", ""),
+                "measurements": data.get("measurements", ""),
+                "quality": data.get("quality", "Люкс 1:1 ✅"),
+                "condition": data.get("condition", "Новое с бирками"),
+                "desc": desc_val,
+                "status": "avail",
+                "is_new": True,
+            }
+
+            saved = False
+            last_status = 0
+            last_error = ""
+
+            for col in candidates:
+                payload = dict(base_payload)
+                payload[col] = data.get("img_data", "")
+
+                for _attempt in range(8):
+                    async with session.post(
+                        f"{SB_URL}/rest/v1/products",
+                        headers=sb_headers(),
+                        json=payload,
+                        timeout=aiohttp.ClientTimeout(total=20),
+                    ) as resp:
+                        resp_text = await resp.text()
+                        last_status = resp.status
+                        last_error = resp_text
+                        if resp.status in (200, 201):
+                            saved = True
+                            break
+                        m_missing = re.search(r"Could not find the '([^']+)' column", resp_text)
+                        if resp.status == 400 and m_missing:
+                            bad_col = m_missing.group(1)
+                            if bad_col == col:
+                                break
+                            payload.pop(bad_col, None)
+                            continue
+                        break
+
+                if saved:
+                    break
+
+            if saved:
+                await wait_msg.delete()
+                await message.answer(
+                    f"✅ <b>Товар успешно добавлен на витрину!</b>\n\n"
+                    f"• <b>Название:</b> {base_payload['title']}\n"
+                    f"• <b>Бренд:</b> {base_payload['brand']}\n"
+                    f"• <b>Категория:</b> {base_payload['category']}\n"
+                    f"• <b>Цена:</b> {base_payload['price']} BYN\n"
+                    f"• <b>Качество:</b> {base_payload['quality']}\n"
+                    f"• <b>Состояние:</b> {base_payload['condition']}",
+                    parse_mode="HTML",
+                    reply_markup=main_kb(),
+                )
+            else:
+                await wait_msg.edit_text(
+                    f"❌ Ошибка сохранения в базу ({last_status}):\n<code>{last_error[:400]}</code>",
+                    parse_mode="HTML",
+                )
+                await message.answer("Вернулись в меню:", reply_markup=main_kb())
     except Exception as e:
         await wait_msg.edit_text(f"❌ Ошибка сети при сохранении: {e}")
         await message.answer("Вернулись в меню:", reply_markup=main_kb())
@@ -407,7 +453,7 @@ async def list_products(message: Message):
         return
 
     if not SB_URL or not SB_KEY:
-        await message.answer("❌ Не найден адрес базы Supabase (проверьте index.html или переменные Render).")
+        await message.answer("❌ Не найден адрес базы Supabase.")
         return
 
     try:
