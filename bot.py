@@ -1,15 +1,20 @@
 import os
 import re
-import io
-import time
+import json
 import base64
 import asyncio
 import logging
-import requests
-from PIL import Image
+from io import BytesIO
+
+import aiohttp
 from aiohttp import web
-from aiogram import Bot, Dispatcher, F
-from aiogram.filters import CommandStart, Command
+from PIL import Image
+
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import (
     Message,
     CallbackQuery,
@@ -17,72 +22,58 @@ from aiogram.types import (
     KeyboardButton,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
-    WebAppInfo,
 )
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
-from aiogram.fsm.storage.memory import MemoryStorage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
-WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://tbm-store.onrender.com").strip()
+# 1. Читаем переменные окружения + резервное автоизвлечение из index.html
+BOT_TOKEN = (os.getenv("BOT_TOKEN") or "").strip()
 
+SB_URL = (
+    os.getenv("SB_URL")
+    or os.getenv("SUPABASE_URL")
+    or os.getenv("NEXT_PUBLIC_SUPABASE_URL")
+    or ""
+).strip().rstrip("/")
 
-def load_supabase_credentials():
-    url = ""
-    key = ""
-    for k in ("SB_URL", "SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "VITE_SUPABASE_URL"):
-        val = os.environ.get(k, "").strip()
-        if val.startswith("http"):
-            url = val.rstrip("/")
-            break
-    for k in ("SB_KEY", "SUPABASE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY"):
-        val = os.environ.get(k, "").strip()
-        if len(val) > 20:
-            key = val
-            break
+SB_KEY = (
+    os.getenv("SB_KEY")
+    or os.getenv("SUPABASE_KEY")
+    or os.getenv("SUPABASE_ANON_KEY")
+    or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+    or os.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY")
+    or ""
+).strip()
 
-    # Если в переменных Render не заданы — автоматически читаем из index.html рядом с bot.py
-    if not url or not key:
-        html_text = ""
-        for path in ("index.html", os.path.join(os.path.dirname(__file__), "index.html")):
-            if os.path.exists(path):
-                try:
-                    with open(path, "r", encoding="utf-8") as f:
-                        html_text = f.read()
-                    break
-                except Exception as e:
-                    logging.error(f"Error reading {path}: {e}")
-        if html_text:
-            if not url:
-                m_url = re.search(r"https://[a-z0-9-]+\.supabase\.co", html_text, re.IGNORECASE)
-                if m_url:
-                    url = m_url.group(0).rstrip("/")
-            if not key:
-                m_key = re.search(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", html_text)
-                if m_key:
-                    key = m_key.group(0)
-    return url, key
+if (not SB_URL or not SB_KEY) and os.path.exists("index.html"):
+    try:
+        with open("index.html", "r", encoding="utf-8", errors="ignore") as f:
+            html_content = f.read()
+        if not SB_URL:
+            m_url = re.search(r"https://[a-zA-Z0-9\-]+\.supabase\.co", html_content)
+            if m_url:
+                SB_URL = m_url.group(0).rstrip("/")
+        if not SB_KEY:
+            m_key = re.search(r"eyJ[a-zA-Z0-9_\-]+\.[a-zA-Z0-9_\-]+\.[a-zA-Z0-9_\-]+", html_content)
+            if m_key:
+                SB_KEY = m_key.group(0)
+    except Exception as e:
+        logging.error(f"Error reading index.html for Supabase config: {e}")
 
-
-SB_URL, SB_KEY = load_supabase_credentials()
-logging.info(f"Supabase configured: url={bool(SB_URL)}, key={bool(SB_KEY)}")
-
-ADMIN_IDS_RAW = os.environ.get("ADMIN_IDS", "").strip()
+ADMIN_RAW = (os.getenv("ADMIN_IDS") or os.getenv("ADMIN_ID") or "").strip()
 ADMIN_IDS = set()
-for part in re.split(r"[,\s]+", ADMIN_IDS_RAW):
+for part in re.split(r"[,\s]+", ADMIN_RAW):
     if part.isdigit():
         ADMIN_IDS.add(int(part))
 
 
-def is_admin(uid: int) -> bool:
+def is_admin(user_id: int) -> bool:
     if not ADMIN_IDS:
         return True
-    return uid in ADMIN_IDS
+    return user_id in ADMIN_IDS
 
 
-def sb_headers(prefer: str = "return=representation"):
+def sb_headers(prefer: str = "return=representation") -> dict:
     return {
         "apikey": SB_KEY,
         "Authorization": f"Bearer {SB_KEY}",
@@ -91,11 +82,7 @@ def sb_headers(prefer: str = "return=representation"):
     }
 
 
-bot = Bot(token=BOT_TOKEN)
-dp = Dispatcher(storage=MemoryStorage())
-
-
-class AddProduct(StatesGroup):
+class AddItem(StatesGroup):
     photo = State()
     title = State()
     brand = State()
@@ -108,23 +95,24 @@ class AddProduct(StatesGroup):
     desc = State()
 
 
-def main_kb(uid: int) -> ReplyKeyboardMarkup:
-    rows = []
-    if WEBAPP_URL.startswith("https://"):
-        rows.append([KeyboardButton(text="🛍 Открыть TBM STORE", web_app=WebAppInfo(url=WEBAPP_URL))])
-    if is_admin(uid):
-        rows.append([KeyboardButton(text="➕ Добавить шмотку")])
-        rows.append([KeyboardButton(text="📦 Товары / Отметить SOLD"), KeyboardButton(text="🆔 Мой ID")])
-    else:
-        rows.append([KeyboardButton(text="🆔 Мой ID")])
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+def main_kb() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="➕ Добавить шмотку")],
+            [KeyboardButton(text="📦 Товары / Отметить SOLD"), KeyboardButton(text="🆔 Мой ID")],
+        ],
+        resize_keyboard=True,
+    )
 
 
 def cancel_kb() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="❌ Отмена")]], resize_keyboard=True)
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text="❌ Отмена")]],
+        resize_keyboard=True,
+    )
 
 
-def categories_kb() -> ReplyKeyboardMarkup:
+def category_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="Одежда"), KeyboardButton(text="Обувь")],
@@ -139,7 +127,7 @@ def categories_kb() -> ReplyKeyboardMarkup:
 def quality_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="Люкс 1:1 ✅"), KeyboardButton(text="Оригинал 100%")],
+            [KeyboardButton(text="Люкс 1:1 ✅"), KeyboardButton(text="Оригинал 💎")],
             [KeyboardButton(text="Топ качество"), KeyboardButton(text="Винтаж")],
             [KeyboardButton(text="❌ Отмена")],
         ],
@@ -151,410 +139,384 @@ def condition_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="Новое с бирками"), KeyboardButton(text="Новое (без бирок)")],
-            [KeyboardButton(text="Отличное (9.5/10)"), KeyboardButton(text="Хорошее (8.5/10)")],
+            [KeyboardButton(text="Отличное (9.5/10)"), KeyboardButton(text="Хорошее (8/10)")],
             [KeyboardButton(text="❌ Отмена")],
         ],
         resize_keyboard=True,
     )
 
 
-def compress_image_bytes(raw_bytes: bytes) -> bytes:
-    img = Image.open(io.BytesIO(raw_bytes))
-    if img.mode in ("RGBA", "P", "LA"):
-        bg = Image.new("RGB", img.size, (255, 255, 255))
-        if img.mode == "P":
-            img = img.convert("RGBA")
-        bg.paste(img, mask=img.split()[-1] if img.mode == "RGBA" else None)
-        img = bg
-    elif img.mode != "RGB":
+def compress_to_base64(raw_bytes: bytes) -> str:
+    img = Image.open(BytesIO(raw_bytes))
+    if img.mode in ("RGBA", "P"):
         img = img.convert("RGB")
-
-    max_side = 900
-    if max(img.size) > max_side:
-        img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
-
-    out = io.BytesIO()
-    img.save(out, format="JPEG", quality=78, optimize=True)
-    return out.getvalue()
-
-
-def upload_photo_permanent(jpg_bytes: bytes) -> str:
-    # Сначала пробуем Supabase Storage (если есть публичный бакет)
-    filename = f"item_{int(time.time() * 1000)}.jpg"
-    for bucket in ("products", "images", "photos", "tbm"):
-        try:
-            upload_url = f"{SB_URL}/storage/v1/object/{bucket}/{filename}"
-            headers = {
-                "apikey": SB_KEY,
-                "Authorization": f"Bearer {SB_KEY}",
-                "Content-Type": "image/jpeg",
-                "x-upsert": "true",
-            }
-            r = requests.post(upload_url, headers=headers, data=jpg_bytes, timeout=10)
-            if r.status_code in (200, 201):
-                pub_url = f"{SB_URL}/storage/v1/object/public/{bucket}/{filename}"
-                chk = requests.head(pub_url, timeout=5)
-                if chk.status_code == 200:
-                    return pub_url
-        except Exception:
-            pass
-
-    # Гарантированный резерв: постоянный Base64 Data URL прямо в БД (никогда не протухает)
-    b64 = base64.b64encode(jpg_bytes).decode("ascii")
+    img.thumbnail((900, 900))
+    buf = BytesIO()
+    img.save(buf, format="JPEG", quality=78, optimize=True)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/jpeg;base64,{b64}"
 
 
-@dp.message(CommandStart())
+router = Router()
+
+
+@router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
     uid = message.from_user.id
-    if is_admin(uid):
+    if not is_admin(uid):
         await message.answer(
-            "👋 <b>Панель управления TBM STORE</b>\n\nВыберите действие на клавиатуре ниже:",
+            f"👋 Добро пожаловать в <b>TBM STORE</b>!\n"
+            f"Ваш Telegram ID: <code>{uid}</code>\n"
+            f"Для доступа к добавлению товаров передайте этот ID администратору.",
             parse_mode="HTML",
-            reply_markup=main_kb(uid),
         )
-    else:
-        await message.answer(
-            "👋 Добро пожаловать в <b>TBM STORE</b>!\nНажмите кнопку ниже, чтобы открыть каталог.",
-            parse_mode="HTML",
-            reply_markup=main_kb(uid),
-        )
+        return
+    await message.answer(
+        "👋 <b>Админ-панель TBM STORE</b>\n\n"
+        "Выберите действие на клавиатуре ниже:",
+        parse_mode="HTML",
+        reply_markup=main_kb(),
+    )
 
 
-@dp.message(F.text.lower().contains("мой id") | Command("id"))
+@router.message(F.text == "🆔 Мой ID")
 async def cmd_my_id(message: Message):
     await message.answer(
-        f"🆔 Ваш Telegram ID: <code>{message.from_user.id}</code>",
+        f"Ваш цифровой Telegram ID: <code>{message.from_user.id}</code>",
         parse_mode="HTML",
-        reply_markup=main_kb(message.from_user.id),
+        reply_markup=main_kb(),
     )
 
 
-@dp.message(F.text == "❌ Отмена")
+@router.message(F.text == "❌ Отмена")
 async def cmd_cancel(message: Message, state: FSMContext):
     await state.clear()
-    await message.answer("Действие отменено.", reply_markup=main_kb(message.from_user.id))
+    await message.answer("Действие отменено.", reply_markup=main_kb())
 
 
-@dp.message(F.text.lower().contains("добавить") | Command("add"))
-async def start_add(message: Message, state: FSMContext):
+async def start_add_flow(message: Message, state: FSMContext):
     uid = message.from_user.id
     if not is_admin(uid):
-        await message.answer(f"⛔ Нет доступа. Ваш ID: <code>{uid}</code>", parse_mode="HTML")
-        return
-    if not SB_URL or not SB_KEY:
-        await message.answer("❌ Не найдены настройки базы Supabase (SB_URL / SB_KEY).")
+        await message.answer(f"⛔ Нет прав. Ваш ID: <code>{uid}</code>", parse_mode="HTML")
         return
     await state.clear()
-    await state.set_state(AddProduct.photo)
+    await state.set_state(AddItem.photo)
     await message.answer(
-        "📸 <b>Шаг 1 из 10:</b> Отправьте <b>фотографию</b> товара:",
+        "📸 <b>Шаг 1/10:</b> Отправьте фотографию товара:",
         parse_mode="HTML",
         reply_markup=cancel_kb(),
     )
 
 
-@dp.message(AddProduct.photo, F.photo)
-async def step_photo(message: Message, state: FSMContext):
-    photo = message.photo[-1]
-    file_info = await bot.get_file(photo.file_id)
-    buf = io.BytesIO()
-    await bot.download_file(file_info.file_path, buf)
-    jpg_bytes = await asyncio.to_thread(compress_image_bytes, buf.getvalue())
-    await state.update_data(jpg_bytes=jpg_bytes)
-    await state.set_state(AddProduct.title)
-    await message.answer("🏷 <b>Шаг 2 из 10:</b> Введите <b>название товара</b> (например: Худи Supreme Box Logo):", parse_mode="HTML")
+@router.message(Command("add"))
+async def add_command_handler(message: Message, state: FSMContext):
+    await start_add_flow(message, state)
 
 
-@dp.message(AddProduct.photo)
+@router.message(F.text.lower().contains("добавить"))
+async def add_text_handler(message: Message, state: FSMContext):
+    await start_add_flow(message, state)
+
+
+@router.message(AddItem.photo, F.photo)
+async def step_photo(message: Message, state: FSMContext, bot: Bot):
+    wait_msg = await message.answer("⏳ Обрабатываю фото...")
+    try:
+        photo = message.photo[-1]
+        file_info = await bot.get_file(photo.file_id)
+        file_bytes_io = await bot.download_file(file_info.file_path)
+        raw_bytes = file_bytes_io.read()
+        data_url = await asyncio.to_thread(compress_to_base64, raw_bytes)
+        await state.update_data(img=data_url)
+        await state.set_state(AddItem.title)
+        await wait_msg.edit_text(
+            "✅ Фото готово!\n\n"
+            "✍️ <b>Шаг 2/10:</b> Введите название товара (например: <i>Худи Balenciaga Tape</i>):",
+            parse_mode="HTML",
+        )
+    except Exception as e:
+        logging.error(f"Photo error: {e}")
+        await wait_msg.edit_text(f"❌ Не удалось обработать фото: {e}\nПопробуйте отправить фото ещё раз:")
+
+
+@router.message(AddItem.photo)
 async def step_photo_invalid(message: Message):
-    await message.answer("Пожалуйста, отправьте именно <b>фотографию</b> (не файл и не текст).", parse_mode="HTML")
+    await message.answer("⚠️ Пожалуйста, отправьте именно <b>фотографию</b> (картинку).", parse_mode="HTML")
 
 
-@dp.message(AddProduct.title)
+@router.message(AddItem.title, F.text)
 async def step_title(message: Message, state: FSMContext):
-    if not message.text:
-        return
     await state.update_data(title=message.text.strip())
-    await state.set_state(AddProduct.brand)
-    await message.answer("✨ <b>Шаг 3 из 10:</b> Введите <b>бренд</b> (например: Supreme, Nike, Bape):", parse_mode="HTML")
-
-
-@dp.message(AddProduct.brand)
-async def step_brand(message: Message, state: FSMContext):
-    if not message.text:
-        return
-    await state.update_data(brand=message.text.strip())
-    await state.set_state(AddProduct.category)
+    await state.set_state(AddItem.brand)
     await message.answer(
-        "📂 <b>Шаг 4 из 10:</b> Выберите <b>категорию</b> кнопкой или напишите свою:",
+        "🏷 <b>Шаг 3/10:</b> Введите бренд (например: <i>Maison Margiela</i>, <i>Nike</i>, <i>Bape</i>):",
         parse_mode="HTML",
-        reply_markup=categories_kb(),
     )
 
 
-@dp.message(AddProduct.category)
-async def step_category(message: Message, state: FSMContext):
-    if not message.text:
-        return
-    await state.update_data(category=message.text.strip())
-    await state.set_state(AddProduct.price)
+@router.message(AddItem.brand, F.text)
+async def step_brand(message: Message, state: FSMContext):
+    await state.update_data(brand=message.text.strip())
+    await state.set_state(AddItem.category)
     await message.answer(
-        "💰 <b>Шаг 5 из 10:</b> Введите <b>цену в BYN</b> (только число, например: 185):",
+        "📂 <b>Шаг 4/10:</b> Выберите категорию кнопкой ниже или напишите свою:",
+        parse_mode="HTML",
+        reply_markup=category_kb(),
+    )
+
+
+@router.message(AddItem.category, F.text)
+async def step_category(message: Message, state: FSMContext):
+    await state.update_data(category=message.text.strip())
+    await state.set_state(AddItem.price)
+    await message.answer(
+        "💰 <b>Шаг 5/10:</b> Введите цену в BYN (только число, например: <code>185</code>):",
         parse_mode="HTML",
         reply_markup=cancel_kb(),
     )
 
 
-@dp.message(AddProduct.price)
+@router.message(AddItem.price, F.text)
 async def step_price(message: Message, state: FSMContext):
-    if not message.text:
-        return
-    digits = re.sub(r"[^0-9.]", "", message.text.replace(",", "."))
+    digits = re.sub(r"[^\d.]", "", message.text.replace(",", "."))
     if not digits:
-        await message.answer("Введите цену числом, например: <code>185</code>", parse_mode="HTML")
+        await message.answer("⚠️ Введите цену числом, например: <code>190</code>", parse_mode="HTML")
         return
     price_val = int(float(digits)) if float(digits).is_integer() else float(digits)
     await state.update_data(price=price_val)
-    await state.set_state(AddProduct.size)
-    await message.answer("📏 <b>Шаг 6 из 10:</b> Введите <b>размер</b> (например: L, XL, 42 или One Size):", parse_mode="HTML")
-
-
-@dp.message(AddProduct.size)
-async def step_size(message: Message, state: FSMContext):
-    if not message.text:
-        return
-    await state.update_data(size=message.text.strip())
-    await state.set_state(AddProduct.measurements)
+    await state.set_state(AddItem.size)
     await message.answer(
-        "📐 <b>Шаг 7 из 10:</b> Введите <b>замеры</b> (или отправьте <code>-</code>, если без замеров):",
+        "📏 <b>Шаг 6/10:</b> Введите размер (например: <i>M</i>, <i>L</i>, <i>42 EU</i> или <i>One Size</i>):",
         parse_mode="HTML",
     )
 
 
-@dp.message(AddProduct.measurements)
-async def step_measurements(message: Message, state: FSMContext):
-    if not message.text:
-        return
-    val = "" if message.text.strip() == "-" else message.text.strip()
-    await state.update_data(measurements=val)
-    await state.set_state(AddProduct.quality)
+@router.message(AddItem.size, F.text)
+async def step_size(message: Message, state: FSMContext):
+    await state.update_data(size=message.text.strip())
+    await state.set_state(AddItem.measurements)
     await message.answer(
-        "💎 <b>Шаг 8 из 10:</b> Выберите <b>качество</b> кнопкой или напишите свой вариант:",
+        "📐 <b>Шаг 7/10:</b> Введите замеры (или отправьте <code>-</code>, если замеры не нужны):",
+        parse_mode="HTML",
+    )
+
+
+@router.message(AddItem.measurements, F.text)
+async def step_measurements(message: Message, state: FSMContext):
+    txt = message.text.strip()
+    await state.update_data(measurements="" if txt == "-" else txt)
+    await state.set_state(AddItem.quality)
+    await message.answer(
+        "💎 <b>Шаг 8/10:</b> Выберите качество кнопкой ниже или напишите свой вариант:",
         parse_mode="HTML",
         reply_markup=quality_kb(),
     )
 
 
-@dp.message(AddProduct.quality)
+@router.message(AddItem.quality, F.text)
 async def step_quality(message: Message, state: FSMContext):
-    if not message.text:
-        return
     await state.update_data(quality=message.text.strip())
-    await state.set_state(AddProduct.condition)
+    await state.set_state(AddItem.condition)
     await message.answer(
-        "🔎 <b>Шаг 9 из 10:</b> Выберите <b>состояние</b> кнопкой или напишите свой вариант:",
+        "✨ <b>Шаг 9/10:</b> Выберите состояние кнопкой ниже или напишите свой вариант:",
         parse_mode="HTML",
         reply_markup=condition_kb(),
     )
 
 
-@dp.message(AddProduct.condition)
+@router.message(AddItem.condition, F.text)
 async def step_condition(message: Message, state: FSMContext):
-    if not message.text:
-        return
     await state.update_data(condition=message.text.strip())
-    await state.set_state(AddProduct.desc)
+    await state.set_state(AddItem.desc)
     await message.answer(
-        "📝 <b>Шаг 10 из 10:</b> Напишите <b>описание товара</b> (или отправьте <code>-</code> без описания):",
+        "📝 <b>Шаг 10/10:</b> Введите описание товара (или отправьте <code>-</code>, чтобы пропустить):",
         parse_mode="HTML",
         reply_markup=cancel_kb(),
     )
 
 
-@dp.message(AddProduct.desc)
+@router.message(AddItem.desc, F.text)
 async def step_desc(message: Message, state: FSMContext):
-    if not message.text:
-        return
-    uid = message.from_user.id
-    desc_val = "" if message.text.strip() == "-" else message.text.strip()
+    txt = message.text.strip()
+    desc_val = "" if txt == "-" else txt
     data = await state.get_data()
     await state.clear()
 
-    wait_msg = await message.answer("⏳ <b>Сохраняю товар на витрину...</b>", parse_mode="HTML", reply_markup=main_kb(uid))
+    if not SB_URL or not SB_KEY:
+        await message.answer(
+            "❌ Ошибка конфигурации: не найдены адрес или ключ Supabase ни в переменных Render, ни в index.html.",
+            reply_markup=main_kb(),
+        )
+        return
 
-    def save_to_supabase():
-        img_url = upload_photo_permanent(data["jpg_bytes"])
-        payload = {
-            "title": data["title"],
-            "brand": data["brand"],
-            "category": data["category"],
-            "price": data["price"],
-            "size": data["size"],
-            "measurements": data["measurements"],
-            "quality": data["quality"],
-            "condition": data["condition"],
-            "desc": desc_val,
-            "img": img_url,
-            "status": "avail",
-            "is_new": True,
-        }
-        r = requests.post(f"{SB_URL}/rest/v1/products", headers=sb_headers(), json=payload, timeout=15)
-        if r.status_code not in (200, 201):
-            # Если в таблице нет какой-то из новых колонок — пробуем без неё, чтобы товар точно добавился
-            for opt_col in ("is_new", "measurements", "desc", "condition", "quality", "category"):
-                if opt_col in r.text and opt_col in payload:
-                    payload.pop(opt_col, None)
-                    r = requests.post(f"{SB_URL}/rest/v1/products", headers=sb_headers(), json=payload, timeout=15)
-                    if r.status_code in (200, 201):
-                        break
-        return r
+    payload = {
+        "title": data.get("title", "Товар"),
+        "brand": data.get("brand", ""),
+        "category": data.get("category", "Одежда"),
+        "price": data.get("price", 0),
+        "size": data.get("size", ""),
+        "measurements": data.get("measurements", ""),
+        "quality": data.get("quality", "Люкс 1:1 ✅"),
+        "condition": data.get("condition", "Новое с бирками"),
+        "desc": desc_val,
+        "status": "avail",
+        "is_new": True,
+        "img": data.get("img", ""),
+    }
 
+    wait_msg = await message.answer("⏳ Публикую товар на витрину...")
     try:
-        resp = await asyncio.to_thread(save_to_supabase)
-        if resp.status_code in (200, 201):
-            await wait_msg.edit_text(
-                f"✅ <b>Товар добавлен на витрину!</b>\n\n"
-                f"• <b>{data['title']}</b> ({data['brand']})\n"
-                f"• Категория: {data['category']}\n"
-                f"• Цена: <b>{data['price']} BYN</b> | Размер: {data['size']}\n"
-                f"• Качество: {data['quality']} | Состояние: {data['condition']}",
-                parse_mode="HTML",
-            )
-        else:
-            await wait_msg.edit_text(f"❌ Ошибка сохранения в базу ({resp.status_code}):\n<code>{resp.text[:300]}</code>", parse_mode="HTML")
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                f"{SB_URL}/rest/v1/products",
+                headers=sb_headers(),
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=20),
+            ) as resp:
+                resp_text = await resp.text()
+                if resp.status in (200, 201):
+                    await wait_msg.delete()
+                    await message.answer(
+                        f"✅ <b>Товар успешно добавлен на витрину!</b>\n\n"
+                        f"• <b>Название:</b> {payload['title']}\n"
+                        f"• <b>Бренд:</b> {payload['brand']}\n"
+                        f"• <b>Категория:</b> {payload['category']}\n"
+                        f"• <b>Цена:</b> {payload['price']} BYN\n"
+                        f"• <b>Качество:</b> {payload['quality']}\n"
+                        f"• <b>Состояние:</b> {payload['condition']}",
+                        parse_mode="HTML",
+                        reply_markup=main_kb(),
+                    )
+                else:
+                    await wait_msg.edit_text(
+                        f"❌ Ошибка сохранения в базу ({resp.status}):\n{resp_text[:400]}",
+                        parse_mode="HTML",
+                    )
+                    await message.answer("Вернулись в меню:", reply_markup=main_kb())
     except Exception as e:
-        await wait_msg.edit_text(f"❌ Ошибка при сохранении: {e}")
+        await wait_msg.edit_text(f"❌ Ошибка сети при сохранении: {e}")
+        await message.answer("Вернулись в меню:", reply_markup=main_kb())
 
 
-@dp.message(F.text.lower().contains("товары") | F.text.lower().contains("sold"))
+@router.message(F.text.contains("Товары"))
 async def list_products(message: Message):
     uid = message.from_user.id
     if not is_admin(uid):
-        return
-    if not SB_URL or not SB_KEY:
-        await message.answer("❌ Не найдены настройки базы Supabase (SB_URL / SB_KEY).")
+        await message.answer(f"⛔ Нет прав. Ваш ID: <code>{uid}</code>", parse_mode="HTML")
         return
 
-    def fetch_items():
-        return requests.get(
-            f"{SB_URL}/rest/v1/products?select=id,title,brand,price,status&order=id.desc&limit=25",
-            headers=sb_headers(),
-            timeout=12,
-        )
+    if not SB_URL or not SB_KEY:
+        await message.answer("❌ Не найден адрес базы Supabase (проверьте index.html или переменные Render).")
+        return
 
     try:
-        r = await asyncio.to_thread(fetch_items)
-        if r.status_code != 200:
-            await message.answer(f"❌ Ошибка загрузки списка ({r.status_code}): {r.text[:250]}")
-            return
-        items = r.json()
-        if not items:
-            await message.answer("📭 В каталоге пока нет товаров.", reply_markup=main_kb(uid))
-            return
-
-        await message.answer(f"📦 <b>Последние товары ({len(items)} шт.):</b>", parse_mode="HTML")
-        for it in items:
-            pid = it["id"]
-            st = it.get("status", "avail")
-            st_badge = "✅ В наличии" if st == "avail" else "🔴 SOLD"
-            toggle_text = "🔴 В SOLD" if st == "avail" else "✅ В наличие"
-            toggle_to = "sold" if st == "avail" else "avail"
-
-            kb = InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [
-                        InlineKeyboardButton(text=toggle_text, callback_data=f"st:{pid}:{toggle_to}"),
-                        InlineKeyboardButton(text="🗑 Удалить", callback_data=f"del:{pid}"),
-                    ]
-                ]
-            )
-            await message.answer(
-                f"<b>{it.get('title', 'Без названия')}</b> ({it.get('brand', '')})\n"
-                f"Цена: <b>{it.get('price', 0)} BYN</b> | {st_badge}",
-                parse_mode="HTML",
-                reply_markup=kb,
-            )
+        url = f"{SB_URL}/rest/v1/products?select=id,title,brand,price,status&order=id.desc&limit=25"
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                url,
+                headers=sb_headers(),
+                timeout=aiohttp.ClientTimeout(total=15),
+            ) as resp:
+                if resp.status != 200:
+                    err = await resp.text()
+                    await message.answer(f"❌ Ошибка загрузки списка ({resp.status}): {err[:300]}")
+                    return
+                items = await resp.json()
     except Exception as e:
         await message.answer(f"❌ Ошибка загрузки списка: {e}")
-
-
-@dp.callback_query(F.data.startswith("st:"))
-async def cb_toggle_status(call: CallbackQuery):
-    if not is_admin(call.from_user.id):
-        await call.answer("Нет доступа", show_alert=True)
         return
-    _, pid, new_st = call.data.split(":")
 
-    def patch_st():
-        return requests.patch(
-            f"{SB_URL}/rest/v1/products?id=eq.{pid}",
-            headers=sb_headers(),
-            json={"status": new_st},
-            timeout=10,
+    if not items:
+        await message.answer("📭 В каталоге пока нет товаров.", reply_markup=main_kb())
+        return
+
+    await message.answer(f"📦 <b>Последние товары в каталоге ({len(items)} шт.):</b>", parse_mode="HTML")
+    for p in items:
+        pid = p.get("id")
+        st = p.get("status", "avail")
+        st_label = "🟢 В наличии" if st == "avail" else "🔴 SOLD"
+        toggle_btn = (
+            InlineKeyboardButton(text="🔴 Отметить SOLD", callback_data=f"sold_{pid}")
+            if st == "avail"
+            else InlineKeyboardButton(text="🟢 Вернуть в наличие", callback_data=f"avail_{pid}")
         )
-
-    r = await asyncio.to_thread(patch_st)
-    if r.status_code in (200, 204):
-        st_badge = "✅ В наличии" if new_st == "avail" else "🔴 SOLD"
-        toggle_text = "🔴 В SOLD" if new_st == "avail" else "✅ В наличие"
-        toggle_to = "sold" if new_st == "avail" else "avail"
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
-                [
-                    InlineKeyboardButton(text=toggle_text, callback_data=f"st:{pid}:{toggle_to}"),
-                    InlineKeyboardButton(text="🗑 Удалить", callback_data=f"del:{pid}"),
-                ]
+                [toggle_btn, InlineKeyboardButton(text="🗑 Удалить", callback_data=f"del_{pid}")]
             ]
         )
-        base_txt = call.message.html_text.split("|")[0].strip()
-        await call.message.edit_text(f"{base_txt} | {st_badge}", parse_mode="HTML", reply_markup=kb)
-        await call.answer("Статус обновлён!")
-    else:
-        await call.answer(f"Ошибка: {r.status_code}", show_alert=True)
-
-
-@dp.callback_query(F.data.startswith("del:"))
-async def cb_delete_item(call: CallbackQuery):
-    if not is_admin(call.from_user.id):
-        await call.answer("Нет доступа", show_alert=True)
-        return
-    pid = call.data.split(":")[1]
-
-    def del_item():
-        return requests.delete(
-            f"{SB_URL}/rest/v1/products?id=eq.{pid}",
-            headers=sb_headers(),
-            timeout=10,
+        await message.answer(
+            f"<b>{p.get('title', 'Без названия')}</b> ({p.get('brand', '')})\n"
+            f"Цена: <b>{p.get('price', 0)} BYN</b> • {st_label}",
+            parse_mode="HTML",
+            reply_markup=kb,
         )
 
-    r = await asyncio.to_thread(del_item)
-    if r.status_code in (200, 204):
-        await call.message.edit_text("🗑 <i>Товар удалён из каталога.</i>", parse_mode="HTML")
-        await call.answer("Удалено")
-    else:
-        await call.answer(f"Ошибка: {r.status_code}", show_alert=True)
+
+@router.callback_query(F.data.startswith(("sold_", "avail_", "del_")))
+async def handle_item_action(call: CallbackQuery):
+    if not is_admin(call.from_user.id):
+        await call.answer("Нет прав", show_alert=True)
+        return
+
+    action, pid = call.data.split("_", 1)
+    try:
+        async with aiohttp.ClientSession() as session:
+            if action == "del":
+                async with session.delete(
+                    f"{SB_URL}/rest/v1/products?id=eq.{pid}",
+                    headers=sb_headers("return=minimal"),
+                ) as resp:
+                    if resp.status in (200, 204):
+                        await call.message.edit_text("🗑 Товар удалён из каталога.")
+                        await call.answer("Удалено")
+                    else:
+                        await call.answer(f"Ошибка удаления: {resp.status}", show_alert=True)
+            else:
+                new_status = "sold" if action == "sold" else "avail"
+                async with session.patch(
+                    f"{SB_URL}/rest/v1/products?id=eq.{pid}",
+                    headers=sb_headers("return=minimal"),
+                    json={"status": new_status},
+                ) as resp:
+                    if resp.status in (200, 204):
+                        label = "🔴 SOLD" if new_status == "sold" else "🟢 В наличии"
+                        await call.message.edit_text(f"✅ Статус обновлён: <b>{label}</b>", parse_mode="HTML")
+                        await call.answer("Статус обновлён")
+                    else:
+                        await call.answer(f"Ошибка обновления: {resp.status}", show_alert=True)
+    except Exception as e:
+        await call.answer(f"Ошибка: {e}", show_alert=True)
 
 
-async def handle_web(request):
+async def web_index(request: web.Request):
     if os.path.exists("index.html"):
         return web.FileResponse("index.html")
-    return web.Response(text="TBM STORE OK", status=200)
+    return web.Response(text="TBM STORE is running", content_type="text/plain")
 
 
-async def main():
+async def start_web_server():
     app = web.Application()
-    app.router.add_get("/", handle_web)
-    app.router.add_get("/index.html", handle_web)
-    app.router.add_route("HEAD", "/", handle_web)
+    app.router.add_get("/", web_index)
+    app.router.add_get("/index.html", web_index)
+    app.router.add_route("HEAD", "/", web_index)
     runner = web.AppRunner(app)
     await runner.setup()
-    port = int(os.environ.get("PORT", 10000))
+    port = int(os.getenv("PORT", "10000"))
     site = web.TCPSite(runner, "0.0.0.0", port)
     await site.start()
     logging.info(f"Web server started on port {port}")
 
+
+async def main():
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN is not set!")
+    logging.info(f"Supabase URL detected: {SB_URL or 'EMPTY'}")
+    await start_web_server()
+    bot = Bot(token=BOT_TOKEN)
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(router)
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
